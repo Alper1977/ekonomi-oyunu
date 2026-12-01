@@ -976,7 +976,24 @@ function tahsilatBildirimleriniKuyrugaAl(simdi) {
         db.prepare(`DELETE FROM push_isaret WHERE zaman < ?`).run(Date.now() - 3 * 24 * 60 * 60 * 1000);
     });
 }
-
+// Kur ve faizlerin SON değişim yönü: 1 = yükseldi, -1 = düştü. Değişmeyenin eski yönü korunur.
+function yonleriHesapla(eski, yeni) {
+    const y = Object.assign({}, (eski && eski.yonler) || {});
+    const karsilastir = (anahtar, a, b) => {
+        const na = Number(a), nb = Number(b);
+        if (isNaN(na) || isNaN(nb) || na === nb) return;
+        y[anahtar] = nb > na ? 1 : -1;
+    };
+    ['dolar', 'euro', 'altin'].forEach(k => {
+        const ea = ((eski && eski.kurlar) || {})[k] || {}, ya = ((yeni && yeni.kurlar) || {})[k] || {};
+        karsilastir(k + 'Alis', ea.alis, ya.alis);
+        karsilastir(k + 'Satis', ea.satis, ya.satis);
+    });
+    const ef = (eski && eski.faizOranlari) || {}, yf = (yeni && yeni.faizOranlari) || {};
+    karsilastir('vadeliFaiz', ef.vadeliGunluk, yf.vadeliGunluk);
+    karsilastir('krediFaiz', ef.yatirimKredisiYuzde, yf.yatirimKredisiYuzde);
+    return y;
+}
 // Kur / faiz değişikliği metni (değişen bir şey yoksa boş döner)
 function piyasaDegisimMetni(eski, yeni) {
     const f2 = x => Number(x).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1434,6 +1451,7 @@ app.post('/api/admin/ayar-guncelle', adminZorunlu, (req, res) => {
         const yeniSurelerStr = JSON.stringify(kayitPaketi.sureler || {});
         const surelerDegisti = (eskiSurelerStr !== yeniSurelerStr);
         const eskiAyarlarPush = (() => { try { return ayarOku(); } catch (e) { return {}; } })();
+        kayitPaketi.yonler = yonleriHesapla(eskiAyarlarPush, kayitPaketi);
         db.prepare(`INSERT OR REPLACE INTO oyun_ayarlari (id, ayarlar) VALUES (1, ?)`).run(JSON.stringify(kayitPaketi));
         piyasaDegisimiBildir(eskiAyarlarPush, kayitPaketi);
 
