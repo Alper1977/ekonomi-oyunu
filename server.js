@@ -155,9 +155,6 @@ function ayarOku() {
   return k ? JSON.parse(k.ayarlar) : {};
 }
 
-app.get('/destek', (req, res) => {  
-    res.send('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ecarix Destek</title><style>body{font-family:Arial,sans-serif;max-width:700px;margin:20px auto;padding:0 16px;line-height:1.6;color:#222}</style></head><body><h1>Ecarix Destek</h1><p>Sorun, öneri ve hesap talepleriniz için: <b>alpdo77@hotmail.com</b></p><p>Hesabınızı silmek için uygulamada sağ üstteki kişi simgesi → "Hesabı Sil" yolunu kullanabilirsiniz. Gizlilik politikası: <a href="/gizlilik-politikasi">/gizlilik-politikasi</a></p></body></html>');});
-
 function adNormalle(s) {
     return String(s || '').toLocaleUpperCase('tr-TR').replace(/\s+/g, ' ').trim().replace(/\s+A\.?Ş\.?$/, '').trim();
 }
@@ -976,6 +973,7 @@ function tahsilatBildirimleriniKuyrugaAl(simdi) {
         db.prepare(`DELETE FROM push_isaret WHERE zaman < ?`).run(Date.now() - 3 * 24 * 60 * 60 * 1000);
     });
 }
+
 // Kur ve faizlerin SON değişim yönü: 1 = yükseldi, -1 = düştü. Değişmeyenin eski yönü korunur.
 function yonleriHesapla(eski, yeni) {
     const y = Object.assign({}, (eski && eski.yonler) || {});
@@ -994,6 +992,7 @@ function yonleriHesapla(eski, yeni) {
     karsilastir('krediFaiz', ef.yatirimKredisiYuzde, yf.yatirimKredisiYuzde);
     return y;
 }
+
 // Kur / faiz değişikliği metni (değişen bir şey yoksa boş döner)
 function piyasaDegisimMetni(eski, yeni) {
     const f2 = x => Number(x).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1152,6 +1151,132 @@ app.get('/api/admin/push-test', adminZorunlu, async (req, res) => {
         res.status(500).json({ basari: false, mesaj: e.message });
     }
 });
+// --- 📧 E-POSTA DOĞRULAMA KODU (üyelik ve şifre sıfırlama, sunucuda doğrulanır) ---
+db.prepare(`CREATE TABLE IF NOT EXISTS dogrulama_kodlari (
+    email TEXT NOT NULL,
+    amac TEXT NOT NULL,
+    kod_hash TEXT NOT NULL,
+    son_kullanma INTEGER NOT NULL,
+    deneme INTEGER DEFAULT 0,
+    son_istek INTEGER NOT NULL,
+    saat_baslangic INTEGER NOT NULL,
+    saat_sayi INTEGER DEFAULT 1,
+    PRIMARY KEY (email, amac)
+)`).run();
+
+function kodHashle(email, amac, kod) {
+    return crypto.createHmac('sha256', process.env.SESSION_SECRET || 'cok-gizli-bir-anahtar-2026')
+        .update(`${amac}|${email}|${kod}`).digest('hex');
+}
+
+// E-posta ayarlıysa kod e-postayla gider. Ayarlı değilse (geçici) üyelikte kod ekranda gösterilir, şifre sıfırlama kapalı kalır.
+function mailModuAktif() { return !!(process.env.MAIL_USER && process.env.MAIL_PASS); }
+
+let _mailTransport = null;
+function mailTransportAl() {
+    if (_mailTransport) return _mailTransport;
+    if (!mailModuAktif()) return null;
+    let nodemailer;
+    try { nodemailer = require('nodemailer'); } catch (e) { console.error('[mail] nodemailer kurulu değil'); return null; }
+    const port = Number(process.env.MAIL_PORT || 465);
+    _mailTransport = nodemailer.createTransport({
+        host: process.env.MAIL_HOST || 'smtp.gmail.com',
+        port: port,
+        secure: port === 465,
+        auth: { user: process.env.MAIL_USER, pass: process.env.MAIL_PASS }
+    });
+    return _mailTransport;
+}
+
+async function kodMailiGonder(email, kod, amac) {
+    const t = mailTransportAl();
+    if (!t) throw new Error('E-posta servisi hazır değil');
+    const sifre = amac === 'sifre';
+    await t.sendMail({
+        from: `"Ecarix" <${process.env.MAIL_USER}>`,
+        to: email,
+        subject: sifre ? 'Ecarix şifre sıfırlama kodunuz' : 'Ecarix üyelik doğrulama kodunuz',
+        text: `Ecarix ${sifre ? 'şifre sıfırlama' : 'üyelik doğrulama'} kodunuz: ${kod}\n\nKod 10 dakika geçerlidir. Bu işlemi siz yapmadıysanız bu e-postayı dikkate almayın.`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:420px"><h2 style="color:#002366">Ecarix</h2><p>${sifre ? 'Şifre sıfırlama' : 'Üyelik doğrulama'} kodunuz:</p><p style="font-size:30px;font-weight:bold;letter-spacing:6px;color:#b8860b">${kod}</p><p style="color:#555">Kod 10 dakika geçerlidir. Bu işlemi siz yapmadıysanız bu e-postayı dikkate almayın.</p></div>`
+    });
+}
+
+async function dogrulamaKoduIste(email, amac) {
+    email = String(email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) {
+        return { durum: 200, basari: false, mesaj: 'Geçerli bir e-posta adresi girin.' };
+    }
+    const kayitli = db.prepare(`SELECT id FROM kullanicilar WHERE LOWER(TRIM(email)) = ?`).get(email);
+    if (amac === 'kayit' && kayitli) return { durum: 200, basari: false, mesaj: 'Bu e-posta adresi zaten kullanılıyor!' };
+    if (amac === 'sifre' && !kayitli) return { durum: 200, basari: false, mesaj: 'Bu e-postaya kayıtlı bir üyelik bulunamadı.' };
+    const mailVar = mailModuAktif();
+    if (amac === 'sifre' && !mailVar) {
+        return { durum: 200, basari: false, mesaj: 'Şifre sıfırlama şu an kullanılamıyor. Lütfen alpdo77@hotmail.com adresine yazın.' };
+    }
+
+    const simdi = Date.now();
+    const eski = db.prepare(`SELECT * FROM dogrulama_kodlari WHERE email = ? AND amac = ?`).get(email, amac);
+    let saatSayi = 1, saatBaslangic = simdi;
+    if (eski) {
+        if (simdi - eski.son_istek < 60 * 1000) return { durum: 429, basari: false, mesaj: 'Yeni kod için lütfen 1 dakika bekleyin.' };
+        if (simdi - eski.saat_baslangic < 60 * 60 * 1000) {
+            if (eski.saat_sayi >= 5) return { durum: 429, basari: false, mesaj: 'Bu e-posta için saatlik kod sınırına ulaşıldı. Lütfen daha sonra tekrar deneyin.' };
+            saatSayi = eski.saat_sayi + 1;
+            saatBaslangic = eski.saat_baslangic;
+        }
+    }
+
+    const kod = String(crypto.randomInt(100000, 1000000));
+    if (mailVar) await kodMailiGonder(email, kod, amac);   // gönderilemezse kayıt yapılmaz
+    db.prepare(`INSERT OR REPLACE INTO dogrulama_kodlari (email, amac, kod_hash, son_kullanma, deneme, son_istek, saat_baslangic, saat_sayi) VALUES (?, ?, ?, ?, 0, ?, ?, ?)`)
+        .run(email, amac, kodHashle(email, amac, kod), simdi + 10 * 60 * 1000, simdi, saatBaslangic, saatSayi);
+    return mailVar ? { durum: 200, basari: true } : { durum: 200, basari: true, ekrandaKod: kod };
+}
+
+function kodSil(email, amac) {
+    db.prepare(`DELETE FROM dogrulama_kodlari WHERE email = ? AND amac = ?`).run(String(email || '').trim().toLowerCase(), amac);
+}
+
+function kodDogrula(email, amac, kod) {
+    email = String(email || '').trim().toLowerCase();
+    kod = String(kod || '').trim();
+    const k = db.prepare(`SELECT * FROM dogrulama_kodlari WHERE email = ? AND amac = ?`).get(email, amac);
+    if (!k) return { ok: false, mesaj: 'Önce e-postanıza doğrulama kodu isteyin.' };
+    if (Date.now() > k.son_kullanma) { kodSil(email, amac); return { ok: false, mesaj: 'Kodun süresi doldu, yeni kod isteyin.' }; }
+    if (k.deneme >= 5) { kodSil(email, amac); return { ok: false, mesaj: 'Çok fazla hatalı deneme. Yeni kod isteyin.' }; }
+    const beklenen = Buffer.from(k.kod_hash, 'hex');
+    const gelen = Buffer.from(kodHashle(email, amac, kod), 'hex');
+    if (beklenen.length !== gelen.length || !crypto.timingSafeEqual(beklenen, gelen)) {
+        db.prepare(`UPDATE dogrulama_kodlari SET deneme = deneme + 1 WHERE email = ? AND amac = ?`).run(email, amac);
+        return { ok: false, mesaj: 'Hatalı doğrulama kodu!' };
+    }
+    return { ok: true };
+}
+
+const kodIstekLimiti = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: { basari: false, mesaj: 'Çok fazla kod isteği yaptınız. Lütfen 15 dakika sonra tekrar deneyin.' }
+});
+const dogrulamaLimiti = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    message: { basari: false, basarili: false, mesaj: 'Çok fazla deneme yaptınız. Lütfen 15 dakika sonra tekrar deneyin.' }
+});
+
+app.post('/api/kod-iste', kodIstekLimiti, async (req, res) => {
+    try {
+        const amac = (req.body && req.body.amac === 'sifre') ? 'sifre' : 'kayit';
+        const s = await dogrulamaKoduIste(req.body && req.body.email, amac);
+        const { durum, ...govde } = s;
+        res.status(durum).json(govde);
+    } catch (e) {
+        console.error('[mail] kod gönderilemedi:', e.message);
+        res.status(500).json({ basari: false, mesaj: 'E-posta gönderilemedi. Lütfen biraz sonra tekrar deneyin.' });
+    }
+});
+console.log('[mail] doğrulama kodu sistemi hazır (' + (mailModuAktif() ? 'e-posta modu' : 'e-posta ayarı YOK: üyelik kodu ekranda gösterilir, şifre sıfırlama kapalı') + ')');
+
 // --- API Rotaları ---
 
 app.get('/api/ilanlar', (req, res) => {
@@ -1493,7 +1618,7 @@ app.get('/api/ad-kontrol', (req, res) => {
     res.json({ basari: true, kullanimda: !!sebep, sebep });
 });
 
-app.post('/api/kayit', (req, res) => {
+app.post('/api/kayit', dogrulamaLimiti, (req, res) => {
     const { kadi, email, sifre, adsoyad, portfoy, yasOnay, sozlesmeOnay, sozlesmeVersiyon } = req.body; 
 
     if (!yasOnay || !sozlesmeOnay) {
@@ -1507,6 +1632,14 @@ app.post('/api/kayit', (req, res) => {
     if (!adsoyad || !adsoyad.trim()) {
         return res.status(400).json({ basari: false, mesaj: 'Ad Soyad (Şirket ismi) boş olamaz!' });
     }
+
+    // 📧 E-posta doğrulama kodu sunucuda kontrol edilir (istemciye güvenilmez)
+    const emailKucuk = String(email).trim().toLowerCase();
+    if (String(kadi || '').trim().toLowerCase() !== emailKucuk) {
+        return res.status(400).json({ basari: false, mesaj: 'E-posta bilgisi uyuşmuyor!' });
+    }
+    const kodSonuc = kodDogrula(emailKucuk, 'kayit', req.body.kod);
+    if (!kodSonuc.ok) return res.status(400).json({ basari: false, mesaj: kodSonuc.mesaj });
 
     const temizAdSoyad = adsoyad.trim().replace(/\s*a\.?\s*ş\.?\s*$/i, '').trim();
 
@@ -1528,6 +1661,7 @@ app.post('/api/kayit', (req, res) => {
         const simdi = Date.now();
         const stmt = db.prepare(`INSERT INTO kullanicilar (kadi, email, sifre, adsoyad, portfoy, son_guncelleme, sozlesme_onay_tarihi, sozlesme_versiyon) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
         const info = stmt.run(kadi, email, sifreHashle(sifre), temizAdSoyad, JSON.stringify(varsayilanPortfoy), simdi, new Date().toISOString(), String(sozlesmeVersiyon || ''));
+        kodSil(emailKucuk, 'kayit');
         res.json({ basari: true, id: info.lastInsertRowid, mesaj: 'Kayıt başarılı!' });
         } catch (err) {
         console.error("Kayıt hatası:", err.message); 
@@ -1546,18 +1680,24 @@ app.post('/api/kayit', (req, res) => {
     }
 });
 
-app.post('/api/sifre-sifirla', (req, res) => {
-    const { email, yeniSifre } = req.body;
+app.post('/api/sifre-sifirla', dogrulamaLimiti, (req, res) => {
+    const { email, yeniSifre, kod } = req.body;
 
     if (!email || !yeniSifre) {
         return res.json({ basarili: false, mesaj: "E-posta veya yeni şifre boş olamaz!" });
     }
 
+    // 🔒 Eski sürümde kod hiç kontrol edilmiyordu: artık sunucu e-postayla giden kodu doğrular
+    const emailKucuk = String(email).trim().toLowerCase();
+    const kodSonuc = kodDogrula(emailKucuk, 'sifre', kod);
+    if (!kodSonuc.ok) return res.json({ basarili: false, mesaj: kodSonuc.mesaj });
+
     try {
-       const info = db.prepare(`UPDATE kullanicilar SET sifre = ? WHERE email = ?`).run(sifreHashle(yeniSifre), email);
+        const info = db.prepare(`UPDATE kullanicilar SET sifre = ? WHERE LOWER(TRIM(email)) = ?`).run(sifreHashle(yeniSifre), emailKucuk);
         if (info.changes === 0) {
             return res.json({ basarili: false, mesaj: "Bu e-posta adresine sahip kullanıcı bulunamadı." });
         }
+        kodSil(emailKucuk, 'sifre');
         res.json({ basarili: true, mesaj: "Şifreniz başarıyla güncellendi." });
     } catch (err) {
         console.error("SQL Hata:", err.message);
