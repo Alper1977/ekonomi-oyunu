@@ -309,7 +309,7 @@ button:disabled { opacity: 0.65; }
 <div id="page-sifre-sifirla" class="page" style="display: none; text-align: center; margin-top: 30px; padding: 10px;">
     <div class="splash-content" style="max-width: 280px; margin: 0 auto;">
         <h2 style="color: #ffcc00; font-size: 18px; margin-bottom: 5px;">ŞİFREYİ YENİLE</h2>
-        <p style="color: #aaa; font-size: 13px; margin-bottom: 15px;">Kayıtlı e-postanızı girin, kod ekranda belirecektir.</p>
+        <p style="color: #aaa; font-size: 13px; margin-bottom: 15px;">Kayıtlı e-postanızı girin, doğrulama kodu e-postanıza gönderilecektir.</p>
         
         <p id="sifre-hata" style="color: #ff4444; font-size: 12px; margin: 0 0 8px 0; display: none; background: rgba(255, 68, 68, 0.1); padding: 6px; border-radius: 4px; border: 1px solid rgba(255, 68, 68, 0.3);"></p>
         <div id="ekrandaki-kod-kutusu" style="color: #00ffcc; font-size: 13px; margin-bottom: 8px; display: none; background: rgba(0, 255, 204, 0.1); padding: 8px; border-radius: 4px; border: 1px solid rgba(0, 255, 204, 0.3);"></div>
@@ -317,7 +317,7 @@ button:disabled { opacity: 0.65; }
         <!-- ID: sifirla-email -->
         <input type="email" id="sifirla-email" placeholder="E-Posta Adresi" autocomplete="off" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px; margin-bottom: 8px;">
         
-        <input type="text" id="sifirla-kod" placeholder="Ekranda Görünen Kod" autocomplete="off" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px; margin-bottom: 8px; display: none;">
+        <input type="text" id="sifirla-kod" placeholder="E-postanıza Gelen Kod"  autocomplete="off" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px; margin-bottom: 8px; display: none;">
 
         <input type="password" id="yeni-sifre" placeholder="Yeni Şifre" autocomplete="new-password" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px; margin-bottom: 8px; display: none;">
         
@@ -1554,11 +1554,16 @@ try {
     kullaniciAdSoyad = girilenAd;
 
     // 6 haneli rastgele kod üret
-    uretilenKod = Math.floor(100000 + Math.random() * 900000).toString();
+    let kodSonuc = await kodMailleIste(email, 'kayit');
+    if (!kodSonuc.basari) {
+        if (hataDiv) { hataDiv.innerText = '⚠️ ' + kodSonuc.mesaj; hataDiv.style.display = 'block'; }
+        return;
+    }
+    uretilenKod = '';
     
     let testGosterge = document.getElementById('test-kod-gostergesi');
     if (testGosterge) {
-        testGosterge.innerText = "🛠️ (Test Kodu): " + uretilenKod;
+         testGosterge.innerText = kodSonuc.ekrandaKod ? ('🛠️ (Test Kodu): ' + kodSonuc.ekrandaKod) : 'Kod e-postanıza gönderildi (gelmezse spam / gereksiz klasörüne bakın).';
     }
 
     let kodAlani = document.getElementById('kod-onay-alani');
@@ -1579,7 +1584,7 @@ async function uyeligiOlustur() {
 
     let girilenKod = girilenKodInput ? girilenKodInput.value.trim() : "";
 
-    if (girilenKod !== uretilenKod) {
+    if (!/^\d{6}$/.test(girilenKod)) {
         if (hataDiv) {
             hataDiv.innerText = "⚠️ Hatalı doğrulama kodu!";
             hataDiv.style.display = 'block';
@@ -1602,6 +1607,7 @@ async function uyeligiOlustur() {
            sifre: sifre,
            adsoyad: adsoyad,
            portfoy: { para: 1000000, hisseler: [] },
+           kod: girilenKod,
            yasOnay: !!(document.getElementById('yas-onay') || {}).checked,
            sozlesmeOnay: !!(document.getElementById('sozlesme-onay') || {}).checked,
            sozlesmeVersiyon: SOZLESME_VERSIYON
@@ -2176,11 +2182,17 @@ async function kodUretVeGoster() {
     }
 
     // 6 haneli rastgele kod üret
-    uretilenSifirlaKodu = Math.floor(100000 + Math.random() * 900000).toString();
+     let kodSonuc = await kodMailleIste(email, 'sifre');
+    if (!kodSonuc.basari) {
+        hataKutusu.style.display = 'block';
+        hataKutusu.innerText = kodSonuc.mesaj;
+        return;
+    }
+    uretilenSifirlaKodu = '';
     hedefEmail = email;
 
     kodKutusu.style.display = 'block';
-    kodKutusu.innerHTML = `🔑 Doğrulama Kodunuz: <b style="font-size:16px;">${uretilenSifirlaKodu}</b>`;
+    kodKutusu.innerHTML = '📧 Doğrulama kodu e-postanıza gönderildi. Gelmezse spam / gereksiz klasörüne bakın.';
 
     document.getElementById('sifirla-kod').style.display = 'block';
     document.getElementById('yeni-sifre').style.display = 'block';
@@ -2194,9 +2206,9 @@ async function sifreyiSifirlaVeKaydet() {
     let yeniSifreTekrar = document.getElementById('yeni-sifre-tekrar').value.trim(); // 🌟 Yeni eklenen tekrar inputu
     let hataKutusu = document.getElementById('sifre-hata');
 
-    if (girilenKod !== uretilenSifirlaKodu) {
+    if (!/^\d{6}$/.test(girilenKod)) {
         hataKutusu.style.display = 'block';
-        hataKutusu.innerText = "Hatalı kod! Ekranda yazan kodu doğru girin.";
+        hataKutusu.innerText = "Lütfen e-postanıza gelen 6 haneli kodu girin.";
         return;
     }
 
@@ -2217,7 +2229,7 @@ async function sifreyiSifirlaVeKaydet() {
         let response = await fetch('/api/sifre-sifirla', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: hedefEmail, yeniSifre: yeniSifre })
+            body: JSON.stringify({ email: hedefEmail, yeniSifre: yeniSifre, kod: girilenKod })
         });
 
         let sonuc = await response.json();
@@ -4954,6 +4966,21 @@ function yonOklariniGuncelle() {
         yonOkunuIsle('yazi-ilan-faiz', y.krediFaiz, false);
     } catch (e) { /* ok gösterimi hiçbir zaman oyunu bozmasın */ }
 } 
+
+async function kodMailleIste(email, amac) {
+    try {
+        let r = await fetch('/api/kod-iste', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: email, amac: amac })
+        });
+        let d = await r.json();
+        return { basari: !!d.basari, mesaj: d.mesaj || 'Kod gönderilemedi.', ekrandaKod: d.ekrandaKod || '' };
+    } catch (e) {
+        return { basari: false, mesaj: 'Sunucuya bağlanılamadı!', ekrandaKod: '' };
+    }
+}
+ 
 function changePage(p) {
     let hedefSayfa = document.getElementById(p);
     if (!hedefSayfa) {
