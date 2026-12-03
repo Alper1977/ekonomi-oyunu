@@ -6,6 +6,7 @@ const SQLiteStore = require('connect-sqlite3')(session);
 const Database = require('better-sqlite3');
 const fs = require('fs');
 const crypto = require('crypto');
+const http2 = require('http2');
 function hashNo(s) { s = String(s); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h % 10; }
 const rateLimit = require('express-rate-limit'); 
 
@@ -826,6 +827,7 @@ db.prepare(`CREATE TABLE IF NOT EXISTS push_tokenlari (
     tarih INTEGER
 )`).run();
 db.prepare(`CREATE INDEX IF NOT EXISTS idx_push_kullanici ON push_tokenlari(kullanici_id)`).run();
+try { db.prepare(`ALTER TABLE push_tokenlari ADD COLUMN platform TEXT DEFAULT 'android'`).run(); } catch (e) { /* kolon zaten var */ }
 db.prepare(`CREATE TABLE IF NOT EXISTS push_kuyrugu (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kullanici_id INTEGER,
@@ -913,6 +915,117 @@ async function pushGonder(tokenlar, baslik, govde, veri) {
     }
 }
 
+// --- 🍎 iOS bildirimi: Apple APNs'e doğrudan gönderim (Firebase iOS SDK gerekmez) ---
+let _apnsJwt = null, _apnsJwtZaman = 0;
+function apnsAyar() {
+    const key = process.env.APNS_KEY, keyId = process.env.APNS_KEY_ID, teamId = process.env.APNS_TEAM_ID;
+    if (!key || !keyId || !teamId) return null;
+    return {
+        key: String(key).replace(/\\n/g, '\n'),
+        keyId: String(keyId).trim(),
+        teamId: String(teamId).trim(),
+        topic: process.env.APNS_TOPIC || 'com.ecarix.oyun',
+        host: process.env.APNS_HOST || 'https://api.push.apple.com'
+    };
+}
+function apnsJwtAl(a) {
+    const simdi = Math.floor(Date.now() / 1000);
+    if (_apnsJwt && simdi - _apnsJwtZaman < 40 * 60) return _apnsJwt;   // Apple: 20-60 dk arası yenilenmeli
+    const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const baslik = b64({ alg: 'ES256', kid: a.keyId });
+    const govde = b64({ iss: a.teamId, iat: simdi });
+    const imza = crypto.sign('sha256', Buffer.from(baslik + '.' + govde), { key: a.key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+    _apnsJwt = baslik + '.' + govde + '.' + imza;
+    _apnsJwtZaman = simdi;
+    return _apnsJwt;
+}
+function apnsGonder(tokenlar, baslik, govde, veri) {
+    return new Promise(resolve => {
+        const sonuc = { basarili: 0, hatali: 0, sonuclar: [] };
+        const a = apnsAyar();
+        if (!a) {
+            console.log('[push] APNs kapalı: APNS_KEY / APNS_KEY_ID / APNS_TEAM_ID tanımlı değil, iPhone bildirimi gönderilemedi.');
+            sonuc.sonuclar.push('APNS ayarı yok');
+            return resolve(sonuc);
+        }
+        if (!tokenlar || tokenlar.length === 0) return resolve(sonuc);
+        let jwt;
+        try { jwt = apnsJwtAl(a); } catch (e) {
+            console.error('[push] APNs anahtarı okunamadı:', e.message);
+            sonuc.sonuclar.push('Anahtar okunamadı: ' + e.message);
+            return resolve(sonuc);
+        }
+        const yuk = JSON.stringify(Object.assign({ aps: { alert: { title: baslik, body: govde }, sound: 'default' } }, veri || {}));
+        let istemci;
+        try { istemci = http2.connect(a.host); } catch (e) {
+            console.error('[push] APNs bağlantısı kurulamadı:', e.message);
+            sonuc.sonuclar.push('Bağlantı kurulamadı: ' + e.message);
+            return resolve(sonuc);
+        }
+        let bekleyen = tokenlar.length, bitti = false;
+        const bitir = () => {
+            if (bitti) return;
+            bitti = true;
+            try { istemci.close(); } catch (e) {}
+            console.log(`[push] iOS "${baslik}" -> başarılı ${sonuc.basarili}, hatalı ${sonuc.hatali}`);
+            resolve(sonuc);
+        };
+        const tamamla = () => { if (--bekleyen <= 0) bitir(); };
+        istemci.on('error', e => {
+            console.error('[push] APNs bağlantı hatası:', e.message);
+            sonuc.hatali += Math.max(bekleyen, 0);
+            sonuc.sonuclar.push('Bağlantı hatası: ' + e.message);
+            bekleyen = 0;
+            bitir();
+        });
+        istemci.setTimeout(15000, () => { console.error('[push] APNs zaman aşımı'); sonuc.sonuclar.push('Zaman aşımı'); bitir(); });
+        tokenlar.forEach(token => {
+            const istek = istemci.request({
+                ':method': 'POST',
+                ':path': '/3/device/' + String(token).toLowerCase(),
+                authorization: 'bearer ' + jwt,
+                'apns-topic': a.topic,
+                'apns-push-type': 'alert',
+                'apns-priority': '10',
+                'content-type': 'application/json'
+            });
+            let durum = 0, yanit = '';
+            istek.setEncoding('utf8');
+            istek.on('response', h => { durum = h[':status']; });
+            istek.on('data', d => { yanit += d; });
+            istek.on('end', () => {
+                if (durum === 200) { sonuc.basarili++; sonuc.sonuclar.push('GİTTİ'); }
+                else {
+                    sonuc.hatali++;
+                    let sebep = '';
+                    try { sebep = JSON.parse(yanit).reason || ''; } catch (e) {}
+                    sonuc.sonuclar.push(`HATA ${durum} ${sebep}`);
+                    console.error('[push] iOS hata:', durum, sebep);
+                    if (durum === 410 || /^(BadDeviceToken|Unregistered|DeviceTokenNotForTopic)$/.test(sebep)) {
+                        db.prepare(`DELETE FROM push_tokenlari WHERE token = ?`).run(token);
+                    }
+                }
+                tamamla();
+            });
+            istek.on('error', e => {
+                sonuc.hatali++;
+                sonuc.sonuclar.push('İstek hatası: ' + e.message);
+                console.error('[push] iOS istek hatası:', e.message);
+                tamamla();
+            });
+            istek.end(yuk);
+        });
+    });
+}
+
+// cihazlar: [{ token, platform }]. Android -> FCM, iPhone -> APNs
+async function pushGonderHepsi(cihazlar, baslik, govde, veri) {
+    const ios = cihazlar.filter(c => c.platform === 'ios').map(c => c.token);
+    const diger = cihazlar.filter(c => c.platform !== 'ios').map(c => c.token);
+    if (diger.length) await pushGonder(diger, baslik, govde, veri);
+    if (ios.length) await apnsGonder(ios, baslik, govde, veri);
+}
+
 // Kuyruktaki bildirimleri telefonlara gönderir. 23:00-08:00 arası bekletir, aynı kişiye birden fazla varsa tek bildirimde birleştirir.
 async function pushKuyrugunuBosalt() {
     _sonKuyrukCalisma = Date.now();
@@ -932,11 +1045,11 @@ async function pushKuyrugunuBosalt() {
 
     let gonderilen = 0, cihazsiz = 0;
     for (const uid of Object.keys(gruplar)) {
-        const tokenlar = db.prepare(`SELECT token FROM push_tokenlari WHERE kullanici_id = ? AND acik = 1`).all(uid).map(r => r.token);
-        if (tokenlar.length === 0) { cihazsiz++; continue; }
+        const cihazlar = db.prepare(`SELECT token, platform FROM push_tokenlari WHERE kullanici_id = ? AND acik = 1`).all(uid);
+        if (cihazlar.length === 0) { cihazsiz++; continue; }
         gonderilen++;
         const m = pushMetniBirlestir(gruplar[uid]);
-        await pushGonder(tokenlar, m.baslik, m.govde, { tur: String(gruplar[uid][0].tur || '') });
+        await pushGonderHepsi(cihazlar, m.baslik, m.govde, { tur: String(gruplar[uid][0].tur || '') });
     }
     console.log(`[push] kuyruk: ${satirlar.length} bildirim, ${gonderilen} kullanıcıya gönderildi, ${cihazsiz} kullanıcının açık cihazı yok (sadece zilde görünür)`);
 }
@@ -1069,15 +1182,17 @@ app.post('/api/push-kaydet', (req, res) => {
     if (token.length < 20 || token.length > 4096) return res.status(400).json({ basari: false, mesaj: 'Geçersiz token' });
     try {
         const uid = req.session.kullanici.id;
+        // Apple (APNs) token'ı yalnızca onaltılık rakam/harftir; Firebase (Android) token'ı iki nokta içerir
+        const platform = ((req.body && req.body.platform === 'ios') || /^[0-9a-fA-F]{64,200}$/.test(token)) ? 'ios' : 'android';
         const tercih = db.prepare(`SELECT acik FROM push_tokenlari WHERE kullanici_id = ? LIMIT 1`).get(uid);
         const acik = tercih ? tercih.acik : 1;
         const mevcut = db.prepare(`SELECT id FROM push_tokenlari WHERE token = ?`).get(token);
         if (mevcut) {
-            db.prepare(`UPDATE push_tokenlari SET kullanici_id = ?, acik = ?, tarih = ? WHERE token = ?`).run(uid, acik, Date.now(), token);
+            db.prepare(`UPDATE push_tokenlari SET kullanici_id = ?, acik = ?, tarih = ?, platform = ? WHERE token = ?`).run(uid, acik, Date.now(), platform, token);
         } else {
-            db.prepare(`INSERT INTO push_tokenlari (kullanici_id, token, acik, tarih) VALUES (?, ?, ?, ?)`).run(uid, token, acik, Date.now());
+            db.prepare(`INSERT INTO push_tokenlari (kullanici_id, token, acik, tarih, platform) VALUES (?, ?, ?, ?, ?)`).run(uid, token, acik, Date.now(), platform);
         }
-        console.log(`[push] cihaz kaydedildi: kullanıcı ${uid}`);
+        console.log(`[push] cihaz kaydedildi: kullanıcı ${uid} (${platform})`);
         res.json({ basari: true });
     } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
 });
@@ -1120,12 +1235,14 @@ app.get('/api/admin/push-test', adminZorunlu, async (req, res) => {
             if (!u) return res.json({ basari: false, mesaj: 'Bu e-postaya ait kullanıcı bulunamadı.' });
             uid = u.id;
         }
-        const tokenlar = db.prepare(`SELECT token, acik FROM push_tokenlari WHERE kullanici_id = ?`).all(uid);
+        const tokenlar = db.prepare(`SELECT token, acik, platform FROM push_tokenlari WHERE kullanici_id = ?`).all(uid);
         const rapor = {
             hedefKullaniciId: uid,
             firebaseAnahtariVar: !!process.env.FIREBASE_SERVICE_ACCOUNT,
             sunucudaToplamCihaz: db.prepare(`SELECT COUNT(*) AS n FROM push_tokenlari`).get().n,
             bu_kullanicinin_cihazi: tokenlar.length,
+            ios_cihaz: tokenlar.filter(t => t.platform === 'ios').length,
+            apnsAyariVar: !!apnsAyar(),
             bildirimi_acik_olan: tokenlar.filter(t => t.acik === 1).length,
             sunucuSaati: istanbulSaat() + ':' + String(istanbulDakika()).padStart(2, '0'),
             sessizSaatMi: sessizSaatMi(),
@@ -1138,13 +1255,21 @@ app.get('/api/admin/push-test', adminZorunlu, async (req, res) => {
         if (req.query.kuyruk === '1') {
             pushKuyrugaEkle(uid, 'test', 'Ecarix kuyruk testi 🔔', 'Bu bildirim gerçek bildirim kuyruğundan geldi.');
             rapor.kuyrugaEklendi = 'EVET - 30 saniye içinde gelmeli' + (rapor.sessizSaatMi ? ' (şu an sessiz saat, sabaha bekler!)' : '');
-        } else if (m && tokenlar.length > 0) {
-            const r = await m.sendEachForMulticast({
-                tokens: tokenlar.map(t => t.token),
-                notification: { title: 'Ecarix test', body: 'Bildirim sistemi çalışıyor 🎉' },
-                android: { priority: 'high' }
-            });
-            rapor.gonderimSonucu = r.responses.map(x => x.success ? 'GİTTİ' : ((x.error && x.error.code) + ' — ' + (x.error && x.error.message)));
+        } else {
+            const androidT = tokenlar.filter(t => t.platform !== 'ios').map(t => t.token);
+            const iosT = tokenlar.filter(t => t.platform === 'ios').map(t => t.token);
+            if (m && androidT.length > 0) {
+                const r = await m.sendEachForMulticast({
+                    tokens: androidT,
+                    notification: { title: 'Ecarix test', body: 'Bildirim sistemi çalışıyor 🎉' },
+                    android: { priority: 'high' }
+                });
+                rapor.gonderimSonucu = r.responses.map(x => x.success ? 'GİTTİ' : ((x.error && x.error.code) + ' — ' + (x.error && x.error.message)));
+            }
+            if (iosT.length > 0) {
+                const a = await apnsGonder(iosT, 'Ecarix test', 'Bildirim sistemi çalışıyor 🎉', {});
+                rapor.iosGonderimSonucu = a.sonuclar;
+            }
         }
         res.json({ basari: true, rapor });
     } catch (e) {
