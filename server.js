@@ -939,7 +939,7 @@ function apnsJwtAl(a) {
     _apnsJwtZaman = simdi;
     return _apnsJwt;
 }
-function apnsGonder(tokenlar, baslik, govde, veri) {
+function apnsGonder(tokenlar, baslik, govde, veri, rozet, sadeceRozet) {
     return new Promise(resolve => {
         const sonuc = { basarili: 0, hatali: 0, sonuclar: [] };
         const a = apnsAyar();
@@ -955,7 +955,10 @@ function apnsGonder(tokenlar, baslik, govde, veri) {
             sonuc.sonuclar.push('Anahtar okunamadı: ' + e.message);
             return resolve(sonuc);
         }
-        const yuk = JSON.stringify(Object.assign({ aps: { alert: { title: baslik, body: govde }, sound: 'default' } }, veri || {}));
+        // rozet: uygulama ikonunun üstündeki kırmızı sayı. sadeceRozet: bildirim göstermeden sadece sayıyı günceller
+        const aps = sadeceRozet ? { badge: rozet } : { alert: { title: baslik, body: govde }, sound: 'default' };
+        if (!sadeceRozet && typeof rozet === 'number') aps.badge = rozet;
+        const yuk = JSON.stringify(Object.assign({ aps }, veri || {}));
         let istemci;
         try { istemci = http2.connect(a.host); } catch (e) {
             console.error('[push] APNs bağlantısı kurulamadı:', e.message);
@@ -967,7 +970,7 @@ function apnsGonder(tokenlar, baslik, govde, veri) {
             if (bitti) return;
             bitti = true;
             try { istemci.close(); } catch (e) {}
-            console.log(`[push] iOS "${baslik}" -> başarılı ${sonuc.basarili}, hatalı ${sonuc.hatali}`);
+            console.log(`[push] iOS "${sadeceRozet ? 'rozet güncelleme' : baslik}" -> başarılı ${sonuc.basarili}, hatalı ${sonuc.hatali}`);
             resolve(sonuc);
         };
         const tamamla = () => { if (--bekleyen <= 0) bitir(); };
@@ -1019,11 +1022,21 @@ function apnsGonder(tokenlar, baslik, govde, veri) {
 }
 
 // cihazlar: [{ token, platform }]. Android -> FCM, iPhone -> APNs
-async function pushGonderHepsi(cihazlar, baslik, govde, veri) {
+async function pushGonderHepsi(cihazlar, baslik, govde, veri, rozet) {
     const ios = cihazlar.filter(c => c.platform === 'ios').map(c => c.token);
     const diger = cihazlar.filter(c => c.platform !== 'ios').map(c => c.token);
     if (diger.length) await pushGonder(diger, baslik, govde, veri);
-    if (ios.length) await apnsGonder(ios, baslik, govde, veri);
+    if (ios.length) await apnsGonder(ios, baslik, govde, veri, rozet);
+}
+
+// Kullanıcının iPhone ikonundaki rozeti günceller (bildirim göstermez). Zil okunduğunda ya da temizlendiğinde 0 yapılır.
+function apnsRozetiGuncelle(uid, sayi) {
+    try {
+        if (!apnsAyar()) return;
+        const tokenlar = db.prepare(`SELECT token FROM push_tokenlari WHERE kullanici_id = ? AND platform = 'ios'`).all(uid).map(r => r.token);
+        if (tokenlar.length === 0) return;
+        apnsGonder(tokenlar, '', '', {}, sayi, true);
+    } catch (e) { console.error('[push] rozet güncellenemedi:', e.message); }
 }
 
 // Kuyruktaki bildirimleri telefonlara gönderir. 23:00-08:00 arası bekletir, aynı kişiye birden fazla varsa tek bildirimde birleştirir.
@@ -1049,7 +1062,8 @@ async function pushKuyrugunuBosalt() {
         if (cihazlar.length === 0) { cihazsiz++; continue; }
         gonderilen++;
         const m = pushMetniBirlestir(gruplar[uid]);
-        await pushGonderHepsi(cihazlar, m.baslik, m.govde, { tur: String(gruplar[uid][0].tur || '') });
+        const rozet = db.prepare(`SELECT COUNT(*) AS n FROM bildirim_gecmisi WHERE kullanici_id = ? AND okundu = 0`).get(uid).n;
+        await pushGonderHepsi(cihazlar, m.baslik, m.govde, { tur: String(gruplar[uid][0].tur || '') }, rozet);
     }
     console.log(`[push] kuyruk: ${satirlar.length} bildirim, ${gonderilen} kullanıcıya gönderildi, ${cihazsiz} kullanıcının açık cihazı yok (sadece zilde görünür)`);
 }
@@ -1164,6 +1178,7 @@ app.post('/api/bildirim-oku', (req, res) => {
     if (!req.session || !req.session.kullanici) return res.status(401).json({ basari: false });
     try {
         db.prepare(`UPDATE bildirim_gecmisi SET okundu = 1 WHERE kullanici_id = ?`).run(req.session.kullanici.id);
+        apnsRozetiGuncelle(req.session.kullanici.id, 0);
         res.json({ basari: true });
     } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
 });
@@ -1172,6 +1187,7 @@ app.post('/api/bildirim-temizle', (req, res) => {
     if (!req.session || !req.session.kullanici) return res.status(401).json({ basari: false });
     try {
         db.prepare(`DELETE FROM bildirim_gecmisi WHERE kullanici_id = ?`).run(req.session.kullanici.id);
+        apnsRozetiGuncelle(req.session.kullanici.id, 0);
         res.json({ basari: true });
     } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
 });
