@@ -1969,7 +1969,7 @@ async function zenginlerListesiniGuncelle() {
         let response = await fetch('/api/kullanicilar-liste');
         let sonuc = await response.json();
         
-        console.log("Sunucudan gelen ham üye verisi:", sonuc); // Buraya bakarak kimlerin geldiğini görebilirsin
+        
 
         if (sonuc.basari && Array.isArray(sonuc.uyeler)) {
             sonuc.uyeler.forEach(uye => {
@@ -2040,7 +2040,7 @@ async function zenginlerListesiniGuncelle() {
             let benRozet = benMi ? ' <span style="color:gold; font-size:10px;">★ SEN</span>' : '';
             return `
                 <div class="zengin-item-box ${benMi ? 'highlight-me' : ''}" style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; margin-bottom:6px; background:${arka}; border:${cerceve}; border-radius:8px; font-size:${sira <= 3 ? '14px' : '12px'}; font-weight:${sira <= 3 ? 'bold' : 'normal'}; color:${benMi ? '#fff' : '#ddd'};">
-                    <span style="display:flex; align-items:center;">${siraYazi}<span>${o.isim}${benRozet}</span></span>
+                    <span style="display:flex; align-items:center;">${siraYazi}<span>${htmlKacis(o.isim)}${benRozet}</span></span>
                     <span style="color:${benMi ? 'gold' : '#00c853'}; white-space:nowrap; margin-left:8px;">${Math.floor(o.servet).toLocaleString('tr-TR')}</span>
                 </div>`;
         }).join('');
@@ -3565,9 +3565,9 @@ async function ilanlariGuncelle() {
     itemBox.className = 'item-box';
     itemBox.innerHTML = `
         <div style="display: flex; flex-direction: column; width: 100%; margin-bottom: 5px;">
-            <span class="item-ilan-veren" style="text-align: left; font-weight: bold; margin-bottom: 4px;">${baslikMetni}</span>
+            <span class="item-ilan-veren" style="text-align: left; font-weight: bold; margin-bottom: 4px;">${htmlKacis(baslikMetni)}</span>
             <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-                <span class="item-bedel" style="text-align: left; font-weight: bold;"><span style="font-size:22px; margin-right:6px;">${tesisIkonu(varlikIsmi)}</span>${varlikIsmi}</span>
+                <span class="item-bedel" style="text-align: left; font-weight: bold;"><span style="font-size:22px; margin-right:6px;">${tesisIkonu(varlikIsmi)}</span>${htmlKacis(varlikIsmi)}</span>
                 <span class="item-bedel" style="text-align: right; font-weight: bold;">${satisBedeli.toLocaleString()}</span>
             </div>
         </div>
