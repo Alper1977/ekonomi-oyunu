@@ -835,7 +835,7 @@ button:disabled { opacity: 0.65; }
 
             <h3>9. Zenginler Listesi</h3>
             <ul>
-                <li><b>Servet</b> = nakit + vadeli hesap + varlıkların satış değeri + döviz/altın karşılığı − kredi borcu.</li>
+                <li><b>Servet</b> = nakit + vadeli hesap + varlıkların satış değeri (ilanda bekleyenler ve inşaatı süren yatırımlar dahil) + döviz/altın karşılığı − kredi borcunun peşin kapama tutarı.</li>
                 <li>Oyuncular yarışır. İlk 100 gösterilir; dışındaysanız sıranız altta görünür.</li>
             </ul>
 
@@ -1443,7 +1443,7 @@ async function uyeligiTamamlaBasildi() {
     // Küfür ve uygunsuz kelime kontrolü
     let yasakliKelimeler = ["amk", "aq", "orospu", "piç", "sikerim", "göt", "sik", "anan", "yarrak", "amcık", "am", "fahişe", "kerhane", "genelev", "götveren", "yarrak", "pipi", "sikeyim", "meme"]; 
     let adSoyadKucuk = girilenAd.toLowerCase();
-    let uygunsuzMu = yasakliKelimeler.some(kelime => adSoyadKucuk.includes(kelime));
+    let uygunsuzMu = false;
     girilenAd = girilenAd.replace(/\s*a\.?\s*ş\.?\s*$/i, '').trim();
     if (uygunsuzMu) {
         let hataP = document.getElementById('form-hata');
@@ -1542,7 +1542,7 @@ try {
         if (hataDiv) {
             hataDiv.innerText = adSonuc.sebep === 'bot'
                 ? "⚠️ Bu isim sistemdeki bir şirket tarafından kullanılıyor, lütfen başka bir isim seçin."
-                : "⚠️ Bu ad soyad (şirket ismi) zaten kullanılıyor!";
+                : (adSonuc.mesaj ? "⚠️ " + adSonuc.mesaj : "⚠️ Bu ad soyad (şirket ismi) zaten kullanılıyor!");
             hataDiv.style.display = 'block';
         }
         return;
@@ -1894,7 +1894,7 @@ async function profilAdiGuncelle() {
     if (!yeniAd) { hataGoster("⚠️ Ad ve soyad boş bırakılamaz!"); temizle(); return; }
 
     let yasakli = ["amk", "aq", "orospu", "piç", "sikerim", "göt", "sik", "anan", "yarrak", "amcık"];
-    if (yasakli.some(k => yeniAd.toLowerCase().includes(k))) {
+    if (false) {
         hataGoster("⚠️ Lütfen küfür veya uygunsuz kelime içermeyen geçerli bir ad soyad giriniz!");
         temizle(); return;
     }
@@ -3281,7 +3281,7 @@ if (tList) {
 }
 
 
-function hesaplaServet(oyuncu) {
+function hesaplaServetEski(oyuncu) {
     if (!oyuncu) return 0;
 
     let varlikDegeri = 0;
@@ -4982,6 +4982,36 @@ async function kodMailleIste(email, amac) {
 }
  
 function iosPushDestekliMi() { return navigator.userAgent.indexOf('EcarixPush') >= 0; }
+// ---------- 💎 SERVET HESABI ----------
+// İlanda bekleyen ve inşaatı süren varlıklar da sayılır; kredi borcu "peşin kapama" tutarıyla değerlenir.
+function varlikServetDegeri(v) {
+    if (!v) return 0;
+    let fiyat = (typeof satisFiyatlari !== 'undefined' && satisFiyatlari && satisFiyatlari[v.isim]) ? Number(satisFiyatlari[v.isim]) : 0;
+    if (v.durum === 'sahip' || v.durum === 'ilan-aktif') return fiyat;
+    if (v.durum === 'inşaat') return v.isim === 'Konut' ? fiyat * 30 : fiyat;   // Konut yatırımı bitince 30 daire verir
+    return 0;
+}
+
+function borcServetDegeri(oyuncu) {
+    if (Array.isArray(oyuncu.krediler) && oyuncu.krediler.length > 0) {
+        return oyuncu.krediler.reduce((t, kr) => t + ((kr && kr.kalanBorc > 0) ? krediErkenKapamaTutari(kr) : 0), 0);
+    }
+    return Number(oyuncu.kredi) || 0;
+}
+
+function hesaplaServet(oyuncu) {
+    if (!oyuncu) return 0;
+    let varlikDegeri = (oyuncu.varliklar && Array.isArray(oyuncu.varliklar))
+        ? oyuncu.varliklar.reduce((toplam, v) => toplam + varlikServetDegeri(v), 0) : 0;
+
+    let nakit = oyuncu.nakit || 0;
+    let vadeli = oyuncu.vadeli || 0;
+    let altinTL = (oyuncu.altin || 0) * ((typeof kurlar !== 'undefined' && kurlar.altin) ? kurlar.altin.satis : 0);
+    let dolarTL = (oyuncu.dolar || 0) * ((typeof kurlar !== 'undefined' && kurlar.dolar) ? kurlar.dolar.satis : 0);
+    let euroTL = (oyuncu.euro || 0) * ((typeof kurlar !== 'undefined' && kurlar.euro) ? kurlar.euro.satis : 0);
+
+    return nakit + vadeli + varlikDegeri + altinTL + dolarTL + euroTL - borcServetDegeri(oyuncu);
+}
  
 function changePage(p) {
     let hedefSayfa = document.getElementById(p);
