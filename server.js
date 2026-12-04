@@ -1435,6 +1435,26 @@ const AD_DESENI = /^[\p{L}\p{N} .\-]{2,40}$/u;
 function adGecerliMi(ad) { return AD_DESENI.test(String(ad || '').trim()); }
 // Eski kayıtlardaki tehlikeli karakterleri (< > " ' & ...) ekrana gitmeden temizler
 function adGoster(ad) { return String(ad || '').replace(/[^\p{L}\p{N} .\-]/gu, '').trim().slice(0, 60); }
+// --- 🧹 UYGUNSUZ ŞİRKET ADI FİLTRESİ ---
+// Kısa ve belirsiz kelimeler (sik, anan, aq...) sadece TAM KELİME olarak engellenir; böylece Adam, Kamil, Samet, Ramazan, Sikke gibi
+// normal adlar reddedilmez. Uzun ve kesin küfürler kelimenin içinde geçse de engellenir. Türkçe harfler ve 1/3/4/0 gibi
+// rakamla yazım (s1k), harf araya boşluk/nokta koyma (a m k, A.M.K) ve harf tekrarı (yarrrak) de yakalanır.
+function filtreTekle(x) { return x.replace(/(.)\1+/g, '$1'); }
+const FILTRE_ALT_DIZGE = ['orospu', 'oruspu', 'sikerim', 'sikeyim', 'siktir', 'gotveren', 'pezevenk', 'aminakoy', 'amcik', 'kahpe', 'fahise'].map(filtreTekle);
+const FILTRE_TAM_KELIME = ['yarak', 'yarrak', 'ibne', 'amk', 'aq', 'sik', 'anan', 'anani', 'ananin', 'meme', 'pipi', 'sex', 'seks', 'porn', 'porno', 'fuck', 'shit', 'bitch', 'dick', 'pussy', 'cunt', 'nazi', 'hitler'].map(filtreTekle);
+const FILTRE_AKSANLI_KELIME = ['piç', 'göt', 'götveren', 'amcık'];
+function adUygunMu(ad) {
+    const ham = String(ad || '').toLocaleLowerCase('tr-TR');
+    if (ham.split(/[^\p{L}]+/u).filter(Boolean).some(k => FILTRE_AKSANLI_KELIME.includes(k))) return false;
+    const sade = ham.replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u')
+        .replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's');
+    const kelimeler = sade.split(/[^a-z]+/).filter(Boolean);
+    // Art arda gelen tek harfleri birleştir: "a m k" -> "amk"
+    const birlesik = []; let tek = '';
+    kelimeler.forEach(k => { if (k.length === 1) tek += k; else { if (tek) { birlesik.push(tek); tek = ''; } birlesik.push(k); } });
+    if (tek) birlesik.push(tek);
+    return !birlesik.some(k => { const t = filtreTekle(k); return FILTRE_TAM_KELIME.includes(t) || FILTRE_ALT_DIZGE.some(x => t.includes(x)); });
+}
 function konumTemizle(k) { return String(k || '').replace(/[^\p{L}\p{N} ().\-]/gu, '').trim().slice(0, 40) || null; }
 function resimNoTemizle(n) { const x = Number(n); return Number.isFinite(x) ? Math.abs(Math.floor(x)) % 10 : null; }
 function ilanTipiGecerliMi(tip) {
@@ -1807,6 +1827,9 @@ app.get('/api/email-kontrol', (req, res) => {
 app.get('/api/ad-kontrol', (req, res) => {
     const ad = String(req.query.ad || '').trim();
     if (!ad) return res.json({ basari: false, mesaj: 'Ad gerekli' });
+    const aday = ad.replace(/\s*a\.?\s*ş\.?\s*$/i, '').trim();
+    if (!adGecerliMi(aday)) return res.json({ basari: true, kullanimda: true, sebep: 'gecersiz', mesaj: 'Şirket adı 2-40 karakter olmalı ve sadece harf, rakam, boşluk, nokta ve tire içerebilir.' });
+    if (!adUygunMu(aday)) return res.json({ basari: true, kullanimda: true, sebep: 'uygunsuz', mesaj: 'Lütfen küfür veya uygunsuz kelime içermeyen bir şirket ismi seçin.' });
     const haric = req.session && req.session.kullanici ? req.session.kullanici.id : null;
     const sebep = adKullanimda(ad, haric);
     res.json({ basari: true, kullanimda: !!sebep, sebep });
@@ -1830,6 +1853,9 @@ app.post('/api/kayit', dogrulamaLimiti, (req, res) => {
     // 🔒 Şirket adı: sadece harf, rakam, boşluk, nokta ve tire (2-40 karakter). HTML/JS karakterleri kabul edilmez.
     if (!adGecerliMi(adsoyad.trim().replace(/\s*a\.?\s*ş\.?\s*$/i, '').trim())) {
         return res.status(400).json({ basari: false, mesaj: 'Şirket adı 2-40 karakter olmalı ve sadece harf, rakam, boşluk, nokta ve tire içerebilir.' });
+    }
+    if (!adUygunMu(adsoyad)) {
+        return res.status(400).json({ basari: false, mesaj: 'Lütfen küfür veya uygunsuz kelime içermeyen bir şirket ismi seçin.' });
     }
 
     // 📧 E-posta doğrulama kodu sunucuda kontrol edilir (istemciye güvenilmez)
@@ -1919,6 +1945,9 @@ app.post('/api/profil-guncelle', (req, res) => {
     const temizAd = yeniAdSoyad.trim();
     if (!adGecerliMi(temizAd)) {
         return res.json({ basari: false, mesaj: "Şirket adı 2-40 karakter olmalı ve sadece harf, rakam, boşluk, nokta ve tire içerebilir." });
+    }
+    if (!adUygunMu(temizAd)) {
+        return res.json({ basari: false, mesaj: "Lütfen küfür veya uygunsuz kelime içermeyen bir şirket ismi seçin." });
     }
 
     try {
