@@ -128,21 +128,31 @@ const io = new Server(server);
 
 app.set('trust proxy', 1);
 
-app.use(express.json());
-app.use(express.static(__dirname));   
+app.use(express.json({ limit: '2mb' }));   // büyük portföyler (yüzlerce konut) kaydedilebilsin
+// Sadece gerekli dosyalar yayınlanır. Tüm klasörü açmak server.js kodunu (ve disk bağlanmazsa veritabanını) herkese açar.
+app.get('/resimler.js', (req, res) => res.sendFile(__dirname + '/resimler.js'));
+if (fs.existsSync(__dirname + '/public')) app.use(express.static(__dirname + '/public', { dotfiles: 'deny', index: false }));
 
 console.log("Klasördeki dosyalar:", fs.readdirSync(__dirname));   
 
 app.get('/', (req, res) => {
     res.sendFile(__dirname + '/index.html'); 
 });
+const SAYFA_BASI = '<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ecarix</title><style>body{font-family:Arial,sans-serif;max-width:700px;margin:20px auto;padding:0 16px;line-height:1.6;color:#222}h1{font-size:22px}h2{font-size:16px;margin-top:20px}a{color:#0b5ed7}</style></head><body>';
+const SAYFA_SONU = '</body></html>';
+
 app.get('/gizlilik-politikasi', (req, res) => {
-  res.send('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ecarix Gizlilik Politikası</title><style>body{font-family:Arial,sans-serif;max-width:700px;margin:20px auto;padding:0 16px;line-height:1.6;color:#222}h1{font-size:22px}h2{font-size:16px;margin-top:20px}</style></head><body><h1>Ecarix Gizlilik Politikası ve KVKK Aydınlatma Metni</h1><h2>1. Veri Sorumlusu</h2><p>Alper Halit Doğan (Ecarix), Ankara. İletişim: alpdo77@hotmail.com</p><h2>2. İşlenen Veriler</h2><p>Şirket adı (ad-soyad), e-posta adresi, şifre (şifrelenmiş olarak saklanır), oyun içi işlem ve portföy verileri, oturum kayıtları, bildirim gönderimi için cihaz bildirim kimliği (Google Firebase Cloud Messaging).</p><h2>3. Amaç</h2><p>Hesap oluşturma, kimlik doğrulama, oyunun sunulması, hesap güvenliği ve taleplerin yanıtlanması.</p><h2>4. Sanal Varlıklar</h2><p>Oyundaki tüm para ve varlıklar sanaldır, gerçek karşılığı yoktur, nakde çevrilemez.</p><h2>5. Aktarım</h2><p>Veriler yasal zorunluluk dışında üçüncü kişilerle paylaşılmaz. Sunucu altyapı hizmeti sağlayıcısı yalnızca hizmetin sunulması için verileri barındırır.</p><h2>6. Saklama ve Silme</h2><p>Veriler hesap açık olduğu sürece saklanır. Hesap silme talebi için: <a href="/hesap-silme">/hesap-silme</a></p><h2>7. Haklarınız (KVKK m.11)</h2><p>Verilerinizin işlenip işlenmediğini öğrenme, düzeltme, silme ve itiraz haklarına sahipsiniz. Başvuru: alpdo77@hotmail.com (en geç 30 gün içinde yanıtlanır).</p><h2>8. Yaş</h2><p>Uygulama 18 yaş ve üzeri kullanıcılar içindir.</p></body></html>');
+  res.send(SAYFA_BASI + '<h1>Ecarix Gizlilik Politikası ve KVKK Aydınlatma Metni</h1><h2>1. Veri Sorumlusu</h2><p>Alper Halit Doğan (Ecarix), Ankara. İletişim: alpdo77@hotmail.com</p><h2>2. İşlenen Veriler</h2><p>Şirket adı (ad-soyad), e-posta adresi, şifre (şifrelenmiş olarak saklanır), oyun içi işlem ve portföy verileri, oturum kayıtları ve bildirim gönderimi için cihaz bildirim kimliği (Android cihazlarda Google Firebase Cloud Messaging, iPhone cihazlarda Apple Push Notification service). E-posta adresiniz, üyelik ve şifre sıfırlama doğrulama kodlarını göndermek için de kullanılır.</p><h2>3. Amaç</h2><p>Hesap oluşturma, kimlik doğrulama, oyunun sunulması, hesap güvenliği, bildirimlerin iletilmesi ve taleplerin yanıtlanması.</p><h2>4. Sanal Varlıklar</h2><p>Oyundaki tüm para ve varlıklar sanaldır, gerçek karşılığı yoktur, nakde çevrilemez.</p><h2>5. Aktarım</h2><p>Veriler yasal zorunluluk dışında üçüncü kişilerle paylaşılmaz. Sunucu barındırma, e-posta gönderimi ve bildirim servisleri (Google, Apple) yalnızca hizmetin sunulması için gerekli veriyi işler. Reklam veya takip amaçlı veri paylaşımı yapılmaz.</p><h2>6. Saklama ve Silme</h2><p>Veriler hesap açık olduğu sürece saklanır. Hesabınızı uygulama içinden silebilirsiniz; ayrıntılar için: <a href="/hesap-silme">/hesap-silme</a></p><h2>7. Haklarınız (KVKK m.11)</h2><p>Verilerinizin işlenip işlenmediğini öğrenme, düzeltme, silme ve itiraz haklarına sahipsiniz. Başvuru: alpdo77@hotmail.com (en geç 30 gün içinde yanıtlanır).</p><h2>8. Yaş</h2><p>Uygulama 18 yaş ve üzeri kullanıcılar içindir.</p>' + SAYFA_SONU);
 });
 
 app.get('/hesap-silme', (req, res) => {
-  res.send('<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ecarix Hesap Silme</title><style>body{font-family:Arial,sans-serif;max-width:700px;margin:20px auto;padding:0 16px;line-height:1.6;color:#222}</style></head><body><h1>Ecarix Hesap ve Veri Silme</h1><p><b>Uygulama içinden:</b> Mali Tablo sayfasının en altındaki "Hesabımı Sil" düğmesini kullanabilirsiniz.</p><p>Hesabınızın ve ilişkili tüm verilerin (şirket adı, e-posta, portföy, ilanlar, giriş kayıtları) silinmesini istiyorsanız, kayıtlı e-posta adresinizden <b>alpdo77@hotmail.com</b> adresine "Hesap Silme Talebi" konulu bir e-posta gönderin.</p><p>Talebiniz en geç 30 gün içinde işleme alınır ve verileriniz kalıcı olarak silinir. Silme sonrası geri alma mümkün değildir.</p></body></html>');
+  res.send(SAYFA_BASI + '<h1>Ecarix Hesap ve Veri Silme</h1><p><b>Uygulama içinden:</b> Ana ekranın sağ üstündeki kişi simgesine (👤) dokunun, <b>Hesabı Sil</b> düğmesini seçin ve şifrenizi girerek onaylayın. Hesabınız ve tüm verileriniz (şirket adı, e-posta, portföy, ilanlar, bildirimler, giriş kayıtları) anında kalıcı olarak silinir.</p><p>Uygulamaya erişemiyorsanız, kayıtlı e-posta adresinizden <b>alpdo77@hotmail.com</b> adresine "Hesap Silme Talebi" konulu bir e-posta gönderin. Talebiniz en geç 30 gün içinde işleme alınır.</p><p>Silme sonrası geri alma mümkün değildir. <a href="/gizlilik-politikasi">Gizlilik Politikası</a></p>' + SAYFA_SONU);
 });
+
+app.get('/destek', (req, res) => {
+  res.send(SAYFA_BASI + '<h1>Ecarix Destek</h1><p>Sorun, öneri ve hesap talepleriniz için: <b>alpdo77@hotmail.com</b> (genellikle birkaç gün içinde yanıtlanır).</p><h2>Sık sorulanlar</h2><p><b>Şifremi unuttum:</b> Giriş ekranındaki "Şifremi Unuttum" bağlantısını kullanın; doğrulama kodu e-postanıza gönderilir (gelmezse gereksiz/spam klasörüne bakın).</p><p><b>Bildirimler gelmiyor:</b> Telefon ayarlarından Ecarix bildirimlerinin açık olduğunu ve uygulamada kişi simgesi (👤) menüsünde bildirimlerin açık olduğunu kontrol edin.</p><p><b>Hesabımı silmek istiyorum:</b> <a href="/hesap-silme">Hesap silme sayfası</a></p><p><b>Oyundaki paralar gerçek mi?</b> Hayır. Tüm para ve varlıklar sanaldır, gerçek bir karşılığı yoktur.</p><p><a href="/gizlilik-politikasi">Gizlilik Politikası</a></p>' + SAYFA_SONU);
+});
+
 // Ana oyun veritabanı (better-sqlite3 senkron yapısı)
 
 const veriKlasoru = fs.existsSync('/data') ? '/data' : '.';
@@ -1420,15 +1430,52 @@ console.log('[mail] doğrulama kodu sistemi hazır (' + (mailModuAktif() ? 'e-po
 
 // --- API Rotaları ---
 
+// --- 🔒 GİRDİ DOĞRULAMA ---
+const AD_DESENI = /^[\p{L}\p{N} .\-]{2,40}$/u;
+function adGecerliMi(ad) { return AD_DESENI.test(String(ad || '').trim()); }
+// Eski kayıtlardaki tehlikeli karakterleri (< > " ' & ...) ekrana gitmeden temizler
+function adGoster(ad) { return String(ad || '').replace(/[^\p{L}\p{N} .\-]/gu, '').trim().slice(0, 60); }
+function konumTemizle(k) { return String(k || '').replace(/[^\p{L}\p{N} ().\-]/gu, '').trim().slice(0, 40) || null; }
+function resimNoTemizle(n) { const x = Number(n); return Number.isFinite(x) ? Math.abs(Math.floor(x)) % 10 : null; }
+function ilanTipiGecerliMi(tip) {
+    const f = ayarOku().satisFiyatlari || {};
+    return typeof tip === 'string' && Object.prototype.hasOwnProperty.call(f, tip) && tip !== 'Bayi' && Number(f[tip]) > 0;
+}
+// Satıcının portföyünde bu ilana karşılık gelen varlık var mı?
+function ilanVarligiVarMi(portfoy, ilanTipi, varlikId) {
+    return (portfoy.varliklar || []).some(v => v && v.isim === ilanTipi &&
+        (varlikId ? String(v.id) === String(varlikId) : v.durum === 'ilan-aktif'));
+}
+
+// Açılışta: geçersiz türdeki veya sahipsiz (hayalet) ilanları temizler
+function ilanlariTemizle() {
+    try {
+        let silinen = 0;
+        db.prepare(`SELECT * FROM ilanlar`).all().forEach(il => {
+            let gecerli = ilanTipiGecerliMi(il.ilan_tipi);
+            if (gecerli) {
+                const row = db.prepare(`SELECT portfoy FROM kullanicilar WHERE id = ?`).get(il.kullanici_id);
+                let d = {}; try { d = JSON.parse(il.detaylar || '{}'); } catch (e) {}
+                let p = {}; try { p = JSON.parse((row && row.portfoy) || '{}'); } catch (e) {}
+                gecerli = !!row && ilanVarligiVarMi(p, il.ilan_tipi, d.varlikId);
+            }
+            if (!gecerli) { db.prepare(`DELETE FROM ilanlar WHERE id = ?`).run(il.id); silinen++; }
+        });
+        if (silinen > 0) console.log(`[güvenlik] ${silinen} geçersiz/hayalet ilan temizlendi.`);
+    } catch (e) { console.error('İlan temizliği:', e.message); }
+}
+setTimeout(ilanlariTemizle, 5000);
+
 app.get('/api/ilanlar', (req, res) => {
     try {
-        const ilanlar = db.prepare(`SELECT * FROM ilanlar`).all();
+        const ilanlar = db.prepare(`SELECT * FROM ilanlar`).all().filter(il => ilanTipiGecerliMi(il.ilan_tipi));
         const aktifKullaniciId = req.session && req.session.kullanici ? req.session.kullanici.id : null;
 
         const duzenlenmisIlanlar = ilanlar.map(ilan => ({
             ...ilan,
+            satici_adsoyad: adGoster(ilan.satici_adsoyad),
             detaylar: JSON.parse(ilan.detaylar || '{}'),
-            benim_mi: aktifKullaniciId && ilan.kullanici_id === aktifKullaniciId 
+            benim_mi: aktifKullaniciId && ilan.kullanici_id === aktifKullaniciId
         }));
 
         res.json({ basari: true, ilanlar: duzenlenmisIlanlar });
@@ -1442,47 +1489,50 @@ app.post('/api/ilan-ekle', (req, res) => {
         return res.status(401).json({ basari: false, mesaj: "Oturum bulunamadı!" });
     }
 
-    const { ilan_tipi, fiyat, detaylar } = req.body;
+    // Fiyat istemciden alınmaz: her zaman sunucudaki güncel satış fiyatı kullanılır
+    const { ilan_tipi, detaylar } = req.body;
     const sessionKullanici = req.session.kullanici;
     const userId = typeof sessionKullanici === 'object' ? sessionKullanici.id : sessionKullanici;
     const varlikId = detaylar && detaylar.varlikId ? detaylar.varlikId : null;
+    const userAdSoyad = adGoster(typeof sessionKullanici === 'object' ? sessionKullanici.adsoyad : '') || 'Satıcı';
 
-    let userAdSoyad = (typeof sessionKullanici === 'object' && sessionKullanici.adsoyad) ? sessionKullanici.adsoyad : "Satıcı";
+    if (!ilanTipiGecerliMi(ilan_tipi)) return res.status(400).json({ basari: false, mesaj: "Bu varlık türü satılamaz!" });
+    if (!varlikId) return res.status(400).json({ basari: false, mesaj: "Satılacak varlık belirtilmedi!" });
+    const fiyat = Number((ayarOku().satisFiyatlari || {})[ilan_tipi]);
 
     try {
         const transaction = db.transaction(() => {
-            if (varlikId) {
-    const mevcut = db.prepare(`SELECT id, detaylar FROM ilanlar WHERE kullanici_id = ?`).all(userId)
-        .find(r => { try { return String(JSON.parse(r.detaylar || '{}').varlikId) === String(varlikId); } catch (e) { return false; } });
-    if (mevcut) return mevcut.id;   // zaten ilanda, ikinci ilan açma
-}
-            const stmt = db.prepare(`INSERT INTO ilanlar (kullanici_id, satici_adsoyad, ilan_tipi, fiyat, detaylar) VALUES (?, ?, ?, ?, ?)`);
-            const info = stmt.run(userId, userAdSoyad, ilan_tipi, fiyat, JSON.stringify(detaylar || {}));
-
-            if (varlikId) {
-                const userRow = db.prepare(`SELECT portfoy FROM kullanicilar WHERE id = ?`).get(userId);
-                if (userRow && userRow.portfoy) {
-                    let portfoyObj = JSON.parse(userRow.portfoy);
-                    if (portfoyObj && portfoyObj.varliklar) {
-                        portfoyObj.varliklar.forEach(v => {
-                            if (v.id == varlikId) {
-                                v.durum = 'ilan-aktif';
-                                v.sunucuIlanId = info.lastInsertRowid;
-                                v.ilanSahibi = 'ben';
-                            }
-                        });
-                        db.prepare(`UPDATE kullanicilar SET portfoy = ? WHERE id = ?`).run(JSON.stringify(portfoyObj), userId);
-                        req.session.kullanici.portfoy = portfoyObj;
-                    }
-                }
+            const userRow = db.prepare(`SELECT portfoy FROM kullanicilar WHERE id = ?`).get(userId);
+            let portfoyObj = {};
+            try { portfoyObj = JSON.parse((userRow && userRow.portfoy) || '{}'); } catch (e) {}
+            const varlik = (portfoyObj.varliklar || []).find(v => v && String(v.id) === String(varlikId));
+            if (!varlik || varlik.isim !== ilan_tipi || (varlik.durum !== 'sahip' && varlik.durum !== 'ilan-aktif')) {
+                throw new Error("Bu varlık hesabınızda bulunamadı!");
             }
+
+            const mevcut = db.prepare(`SELECT id, detaylar FROM ilanlar WHERE kullanici_id = ?`).all(userId)
+                .find(r => { try { return String(JSON.parse(r.detaylar || '{}').varlikId) === String(varlikId); } catch (e) { return false; } });
+            if (mevcut) return mevcut.id;   // zaten ilanda, ikinci ilan açma
+
+            const temizDetay = { varlikId: varlik.id, atananKonum: konumTemizle(varlik.atananKonum || (detaylar && detaylar.atananKonum)) };
+            const rn = resimNoTemizle(detaylar && detaylar.resimNo);
+            if (rn !== null) temizDetay.resimNo = rn;
+
+            const info = db.prepare(`INSERT INTO ilanlar (kullanici_id, satici_adsoyad, ilan_tipi, fiyat, detaylar) VALUES (?, ?, ?, ?, ?)`)
+                .run(userId, userAdSoyad, ilan_tipi, fiyat, JSON.stringify(temizDetay));
+
+            varlik.durum = 'ilan-aktif';
+            varlik.sunucuIlanId = info.lastInsertRowid;
+            varlik.ilanSahibi = 'ben';
+            db.prepare(`UPDATE kullanicilar SET portfoy = ? WHERE id = ?`).run(JSON.stringify(portfoyObj), userId);
+            req.session.kullanici.portfoy = portfoyObj;
             return info.lastInsertRowid;
         });
 
         const yeniIlanId = transaction();
         res.json({ basari: true, id: yeniIlanId, mesaj: "İlan başarıyla yayınlandı." });
     } catch (err) {
-        res.status(500).json({ basari: false, mesaj: err.message });
+        res.status(400).json({ basari: false, mesaj: err.message });
     }
 });
 
@@ -1492,72 +1542,78 @@ app.post('/api/ilan-satin-al', (req, res) => {
     }
 
     const aliciId = req.session.kullanici.id;
-    const { ilanId, odenenNakit, ilanTipiBedel, ilanIsmi } = req.body;
+    // Fiyat ve varlık türü istemciden alınmaz; sunucu kendi fiyat listesini kullanır
+    const { ilanId, odenenNakit, ilanIsmi } = req.body;
     let guncelAliciPortfoy = null;
 
     try {
         const transaction = db.transaction(() => {
+            const fiyatlar = ayarOku().satisFiyatlari || {};
+            const gecerliId = ilanId !== null && ilanId !== undefined && ilanId !== 'null' && ilanId !== '';
             let ilan = null;
-            // Sadece geçerli bir ilanId varsa veritabanında ara
-            if (ilanId !== null && ilanId !== undefined && ilanId !== 'null' && ilanId !== '') {
-                try {
-                    ilan = db.prepare(`SELECT * FROM ilanlar WHERE id = ?`).get(ilanId);
-                } catch (e) {
-                    ilan = null;
-                }
+            if (gecerliId) {
+                try { ilan = db.prepare(`SELECT * FROM ilanlar WHERE id = ?`).get(ilanId); } catch (e) { ilan = null; }
             }
-            
+
             let saticiId = null;
             let ilanFiyat = 0;
             let ilanTipi = "";
             let detaylarObj = {};
             let botIlan = null;
             let resimNoSonuc = Math.floor(Math.random() * 10);
+
             if (ilan) {
                 // GERÇEK KULLANICI İLANI (P2P)
-                if (ilan.kullanici_id === aliciId) {
-                    throw new Error("Kendi ilanınızı satın alamazsınız!");
-                }
+                if (ilan.kullanici_id === aliciId) throw new Error("Kendi ilanınızı satın alamazsınız!");
                 saticiId = ilan.kullanici_id;
                 ilanTipi = ilan.ilan_tipi;
-                const guncelFiyatlar = (ayarOku().satisFiyatlari || {});
-                ilanFiyat = guncelFiyatlar[ilanTipi] !== undefined ? guncelFiyatlar[ilanTipi] : ilan.fiyat;
-                
-                try {
-                    detaylarObj = JSON.parse(ilan.detaylar || '{}');
-                    resimNoSonuc = (detaylarObj.resimNo !== undefined && detaylarObj.resimNo !== null) ? Number(detaylarObj.resimNo) % 10 : hashNo('ilan' + ilanId);
-                } catch (e) {
-                    detaylarObj = {};
+                try { detaylarObj = JSON.parse(ilan.detaylar || '{}'); } catch (e) { detaylarObj = {}; }
+
+                // Geçersiz tür ya da satıcıda böyle bir varlık yoksa ilan hayalettir: sil, para basma!
+                const saticiKayit = db.prepare(`SELECT portfoy FROM kullanicilar WHERE id = ?`).get(saticiId);
+                let saticiPortfoyu = {}; try { saticiPortfoyu = JSON.parse((saticiKayit && saticiKayit.portfoy) || '{}'); } catch (e) {}
+                if (!ilanTipiGecerliMi(ilanTipi) || !saticiKayit || !ilanVarligiVarMi(saticiPortfoyu, ilanTipi, detaylarObj.varlikId)) {
+                    db.prepare(`DELETE FROM ilanlar WHERE id = ?`).run(ilan.id);
+                    return { gecersiz: true };
                 }
-                } else {
-    const gecerliId = ilanId !== null && ilanId !== undefined && ilanId !== 'null' && ilanId !== '';
-    if (gecerliId) {
-        // Bot ilanı: fiyat ve tür sunucudan gelir, istemciye güvenilmez
-        botIlan = bots.bul(ilanId);
-        if (!botIlan) throw new Error("Bu ilan artık geçerli değil veya satılmış!");
-        ilanFiyat = (ayarOku().satisFiyatlari || {})[botIlan.isim] || 2000000;
-        ilanTipi = botIlan.isim;
-        detaylarObj.atananKonum = botIlan.atananKonum;
-        resimNoSonuc = hashNo('bot' + ilanId);
-    } else {
-    // Kamu (banka icra) satışı, şimdilik eskisi gibi
-    ilanFiyat = ilanTipiBedel || (odenenNakit ? Number(odenenNakit) * 10/7 : 0);
-    ilanTipi = ilanIsmi || "Kamu Mülkü";
-    if (req.body.detaylarResimNo !== undefined && req.body.detaylarResimNo !== null) resimNoSonuc = Number(req.body.detaylarResimNo) % 10;    
-    if (req.body.detaylarAtananKonum) {
-        detaylarObj.atananKonum = req.body.detaylarAtananKonum;
-    }
-}
-}
+                ilanFiyat = Number(fiyatlar[ilanTipi]);
+                detaylarObj.atananKonum = konumTemizle(detaylarObj.atananKonum);
+                resimNoSonuc = (detaylarObj.resimNo !== undefined && detaylarObj.resimNo !== null) ? (resimNoTemizle(detaylarObj.resimNo) || 0) : hashNo('ilan' + ilanId);
+            } else if (gecerliId) {
+                // Bot ilanı: fiyat ve tür sunucudan gelir
+                botIlan = bots.bul(ilanId);
+                if (!botIlan) throw new Error("Bu ilan artık geçerli değil veya satılmış!");
+                ilanFiyat = fiyatlar[botIlan.isim] || 2000000;
+                ilanTipi = botIlan.isim;
+                detaylarObj.atananKonum = konumTemizle(botIlan.atananKonum);
+                resimNoSonuc = hashNo('bot' + ilanId);
+            } else {
+                // Kamu (banka icra) satışı: tür ve fiyat sunucudan, istemcinin söylediği fiyat dikkate alınmaz
+                if (!ilanTipiGecerliMi(ilanIsmi)) throw new Error("Geçersiz mülk türü!");
+                ilanTipi = ilanIsmi;
+                ilanFiyat = Number(fiyatlar[ilanIsmi]);
+                const rn = resimNoTemizle(req.body.detaylarResimNo);
+                if (rn !== null) resimNoSonuc = rn;
+                detaylarObj.atananKonum = konumTemizle(req.body.detaylarAtananKonum);
+            }
+            if (!(ilanFiyat > 0)) throw new Error("Fiyat belirlenemedi!");
+
+            // PEŞİNAT: kredili alımda en az %30 (oyun kuralı), en fazla ilan fiyatı. Negatif/sıfır ödeme kabul edilmez.
+            let tahsilEdilecekTutar = ilanFiyat;
+            if (odenenNakit !== undefined && odenenNakit !== null) {
+                const pesin = Number(odenenNakit);
+                if (!Number.isFinite(pesin) || pesin < ilanFiyat * 0.30 - 1 || pesin > ilanFiyat + 0.5) {
+                    throw new Error("Geçersiz peşinat tutarı! Fiyat değişmiş olabilir, sayfayı yenileyip tekrar deneyin.");
+                }
+                tahsilEdilecekTutar = Math.min(pesin, ilanFiyat);
+            }
 
             // ALICI İŞLEMLERİ
             const aliciRow = db.prepare(`SELECT portfoy FROM kullanicilar WHERE id = ?`).get(aliciId);
             if (!aliciRow) throw new Error("Alıcı bulunamadı.");
-            
+
             let aliciPortfoy = JSON.parse(aliciRow.portfoy || '{}');
             let aliciNakit = aliciPortfoy.nakit !== undefined ? aliciPortfoy.nakit : (aliciPortfoy.para || 0);
-
-            const tahsilEdilecekTutar = (odenenNakit !== undefined && odenenNakit !== null) ? Number(odenenNakit) : ilanFiyat;
 
             if (aliciNakit < tahsilEdilecekTutar) {
                 throw new Error("Yeterli nakit paranız (peşinatınız) yok!");
@@ -1565,9 +1621,10 @@ app.post('/api/ilan-satin-al', (req, res) => {
 
             aliciNakit -= tahsilEdilecekTutar;
             aliciPortfoy.nakit = aliciNakit;
+            aliciPortfoy.para = aliciNakit;
             if (!aliciPortfoy.varliklar) aliciPortfoy.varliklar = [];
 
-            const yeniBlokeDurumu = (odenenNakit !== undefined && odenenNakit !== null && Number(odenenNakit) < ilanFiyat);
+            const yeniBlokeDurumu = tahsilEdilecekTutar < ilanFiyat - 0.5;
 
             aliciPortfoy.varliklar.push({
                 id: Date.now() + Math.random(),
@@ -1581,24 +1638,17 @@ app.post('/api/ilan-satin-al', (req, res) => {
             db.prepare(`UPDATE kullanicilar SET portfoy = ? WHERE id = ?`).run(JSON.stringify(aliciPortfoy), aliciId);
             guncelAliciPortfoy = aliciPortfoy;
 
-// SATICI İŞLEMLERİ (Sadece gerçek kullanıcılar için)
+            // SATICI İŞLEMLERİ (Sadece gerçek kullanıcılar için)
             if (saticiId) {
                 const saticiRow = db.prepare(`SELECT portfoy FROM kullanicilar WHERE id = ?`).get(saticiId);
-                if (saticiRow && saticiRow.portfoy) {
-                    const saticiPortfoy = JSON.parse(saticiRow.portfoy || '{}');
-                    const sonuc = ilanSatisiniSaticiyaUygula(saticiPortfoy, ilanTipi, detaylarObj.varlikId, ilanFiyat, ayarOku().faizOranlari);
-                    if (!sonuc) {
-                        // Varlık portföyde bulunamadı: satış bedelini yine de nakde ekle
-                        const nk = (saticiPortfoy.nakit !== undefined ? Number(saticiPortfoy.nakit) : Number(saticiPortfoy.para || 0)) + ilanFiyat;
-                        saticiPortfoy.nakit = nk;
-                        saticiPortfoy.para = nk;
-                    }
-                    db.prepare(`UPDATE kullanicilar SET portfoy = ? WHERE id = ?`).run(JSON.stringify(saticiPortfoy), saticiId);
-                    pushKuyrugaEkle(saticiId, 'ilan', 'İlanınız satıldı 🎉', `Bir oyuncu "${ilanTipi}" ilanınızı ${Math.round(ilanFiyat).toLocaleString('tr-TR')} bedelle satın aldı.`);
-                    bildirimEkle(saticiId, `<b>Piyasa Hareketli</b><br><br>Bir oyuncu "${ilanTipi}" ilanınızı ${Math.round(ilanFiyat).toLocaleString('tr-TR')} bedelle satın aldı!`);
-                }
+                const saticiPortfoy = JSON.parse((saticiRow && saticiRow.portfoy) || '{}');
+                const sonuc = ilanSatisiniSaticiyaUygula(saticiPortfoy, ilanTipi, detaylarObj.varlikId, ilanFiyat, ayarOku().faizOranlari);
+                // Varlık bulunamazsa satıcıya ASLA para yazılmaz; tüm işlem geri alınır
+                if (!sonuc) throw new Error("İlan artık geçerli değil!");
+                db.prepare(`UPDATE kullanicilar SET portfoy = ? WHERE id = ?`).run(JSON.stringify(saticiPortfoy), saticiId);
+                pushKuyrugaEkle(saticiId, 'ilan', 'İlanınız satıldı 🎉', `Bir oyuncu "${ilanTipi}" ilanınızı ${Math.round(ilanFiyat).toLocaleString('tr-TR')} bedelle satın aldı.`);
+                bildirimEkle(saticiId, `<b>Piyasa Hareketli</b><br><br>Bir oyuncu "${ilanTipi}" ilanınızı ${Math.round(ilanFiyat).toLocaleString('tr-TR')} bedelle satın aldı!`);
             }
-
 
             if (ilan) {
                 db.prepare(`DELETE FROM ilanlar WHERE id = ?`).run(ilanId);
@@ -1607,7 +1657,10 @@ app.post('/api/ilan-satin-al', (req, res) => {
             return true;
         });
 
-        transaction();
+        const sonuc = transaction();
+        if (sonuc && sonuc.gecersiz) {
+            return res.status(400).json({ basari: false, mesaj: "Bu ilan artık geçerli değil." });
+        }
         res.json({ basari: true, mesaj: "Satın alma gerçekleşti, mülk envantere aktarıldı.", yeniPortfoy: guncelAliciPortfoy });
     } catch (err) {
         console.error("Satın alma işlem hatası:", err.message);
@@ -1666,7 +1719,7 @@ app.post('/api/ilan-sil', (req, res) => {
 
             // Ek güvenlik: Eğer ilan_tipi gönderildiyse isme göre de kalıntı bırakma
             if (ilan_tipi) {
-                db.prepare(`DELETE FROM ilanlar WHERE kullanici_id = ? AND (ilan_tipi = ? OR baslik LIKE ?)`).run(userId, ilan_tipi, `%${ilan_tipi}%`);
+                db.prepare(`DELETE FROM ilanlar WHERE kullanici_id = ? AND ilan_tipi = ?`).run(userId, ilan_tipi);
             }
         });
 
@@ -1774,6 +1827,11 @@ app.post('/api/kayit', dogrulamaLimiti, (req, res) => {
         return res.status(400).json({ basari: false, mesaj: 'Ad Soyad (Şirket ismi) boş olamaz!' });
     }
 
+    // 🔒 Şirket adı: sadece harf, rakam, boşluk, nokta ve tire (2-40 karakter). HTML/JS karakterleri kabul edilmez.
+    if (!adGecerliMi(adsoyad.trim().replace(/\s*a\.?\s*ş\.?\s*$/i, '').trim())) {
+        return res.status(400).json({ basari: false, mesaj: 'Şirket adı 2-40 karakter olmalı ve sadece harf, rakam, boşluk, nokta ve tire içerebilir.' });
+    }
+
     // 📧 E-posta doğrulama kodu sunucuda kontrol edilir (istemciye güvenilmez)
     const emailKucuk = String(email).trim().toLowerCase();
     if (String(kadi || '').trim().toLowerCase() !== emailKucuk) {
@@ -1859,6 +1917,9 @@ app.post('/api/profil-guncelle', (req, res) => {
     }
 
     const temizAd = yeniAdSoyad.trim();
+    if (!adGecerliMi(temizAd)) {
+        return res.json({ basari: false, mesaj: "Şirket adı 2-40 karakter olmalı ve sadece harf, rakam, boşluk, nokta ve tire içerebilir." });
+    }
 
     try {
     const cakisma = adKullanimda(temizAd, userId);
@@ -2000,7 +2061,7 @@ app.post('/api/giris', girisLimiti, (req, res) => {
                 req.session.kullanici = { 
                     id: row.id, 
                     kadi: row.kadi, 
-                    adsoyad: row.adsoyad || '', 
+                    adsoyad: adGoster(row.adsoyad), 
                     portfoy: portfoyObj 
                 };
                 
@@ -2046,7 +2107,7 @@ app.get('/api/aktif-kullanici', (req, res) => {
        const adminMi = String(dbUser.kadi || '').trim().toLowerCase() === ADMIN_EMAIL;
         res.json({
             id: dbUser.id,
-            adsoyad: dbUser.adsoyad,
+            adsoyad: adGoster(dbUser.adsoyad),
             portfoy: portfoyObj,
             admin: adminMi
         });
@@ -2205,7 +2266,7 @@ app.get('/api/kullanicilar-liste', (req, res) => {
             }
 
             return {
-                adsoyad: row.adsoyad ? row.adsoyad.trim() : 'İsimsiz Şirket',
+                adsoyad: adGoster(row.adsoyad) || 'İsimsiz Şirket',
                 portfoy: portfoyData
             };
         });
