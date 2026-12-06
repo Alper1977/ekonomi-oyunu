@@ -1923,7 +1923,7 @@ async function profilAdiGuncelle() {
     }
 }
 
-async function zenginlerListesiniGuncelle() {
+async function zenginlerListesiniGuncelleEski() {
     if (typeof state === 'undefined' || !state) {
         return; 
     }
@@ -2099,7 +2099,7 @@ async function portfoyuSenkronizeEt() {
         console.error("Portföy senkronizasyon hatası:", err);
     }
 }
-async function portfoyuSunucuyaKaydet(yeniPortfoy) {
+async function portfoyuSunucuyaKaydetEski(yeniPortfoy) {
 
     if (!yeniPortfoy || typeof state === 'undefined' || !state) {
         return;
@@ -3404,7 +3404,17 @@ itemBox.innerHTML = `
     });
 }
 
+// ---------- 🏢 İLAN LİSTESİ: aynı anda/çok sık yenileme yapma ----------
+let _ilanDevam = false, _ilanSon = 0;
 async function ilanlariGuncelle() {
+    if (_ilanDevam) return;
+    let sayfa = document.getElementById('page-ilan');
+    let gorunur = !!sayfa && getComputedStyle(sayfa).display !== 'none';
+    if (Date.now() - _ilanSon < (gorunur ? 1500 : 10000)) return;   // ilan sayfası açıkken 1,5 sn, kapalıyken 10 sn
+    _ilanDevam = true;
+    try { await ilanlariGuncelleAsil(); } finally { _ilanDevam = false; _ilanSon = Date.now(); }
+}
+async function ilanlariGuncelleAsil() {
     let kapsayici = document.getElementById('ilanlar-kapsayici');
     if (!kapsayici) return;
 
@@ -5011,6 +5021,120 @@ function hesaplaServet(oyuncu) {
     let euroTL = (oyuncu.euro || 0) * ((typeof kurlar !== 'undefined' && kurlar.euro) ? kurlar.euro.satis : 0);
 
     return nakit + vadeli + varlikDegeri + altinTL + dolarTL + euroTL - borcServetDegeri(oyuncu);
+}
+// ---------- 🏆 ZENGİNLER LİSTESİ ----------
+// Sunucu listeyi hesaplayıp önbelleğe alır. Sayfa açıkken 15 sn, açık değilken 60 sn'de bir yenilenir.
+let _zenginOnbellek = null, _sonZenginIstek = 0, _zenginDevam = false;
+
+function zenginlerListesiniCiz() {
+    if (!_zenginOnbellek || typeof state === 'undefined' || !state) return;
+    let baslik = document.getElementById('sirket-adi-mali');
+    let aktifSirketAdi = baslik ? baslik.innerText : '';
+    let benServet = typeof hesaplaServet === 'function' ? hesaplaServet(state) : 0;
+
+    let liste = (_zenginOnbellek.liste || []).map(x => x.bot
+        ? { isim: x.isim, servet: x.servet, benim: false }
+        : { isim: String(x.ad || '').toUpperCase() + ' A.Ş.', servet: x.servet, benim: !!x.benim });
+    let ben = liste.find(x => x.benim);
+    if (ben) ben.servet = benServet;   // kendi satırım anlık hesaplanır
+    else if (liste.length < 100 || benServet > liste[liste.length - 1].servet) liste.push({ isim: aktifSirketAdi, servet: benServet, benim: true });
+    liste.sort((a, b) => b.servet - a.servet);
+
+    let idx = liste.findIndex(x => x.benim);
+    let benimSira = idx >= 0 ? idx + 1 : (_zenginOnbellek.benimSira || ((_zenginOnbellek.toplam || liste.length) + 1));
+
+    let gosterilecekListe = liste.slice(0, 100).map((o, i) => ({ ...o, gercekIndex: i + 1 }));
+    if (!gosterilecekListe.some(x => x.benim)) {
+        gosterilecekListe.push({ isim: "...", servet: 0, ozelSatir: true });
+        gosterilecekListe.push({ isim: aktifSirketAdi, servet: benServet, benim: true, gercekIndex: benimSira });
+    }
+
+    const madalyalar = ['🥇', '🥈', '🥉'];
+    const arkaRenk = { 1: 'rgba(255,204,0,0.18)', 2: 'rgba(192,192,192,0.15)', 3: 'rgba(205,127,50,0.15)' };
+    const kenarRenk = { 1: '#ffcc00', 2: '#c0c0c0', 3: '#cd7f32' };
+    let listeDiv = document.getElementById('zenginler-listesi');
+    if (listeDiv) {
+        listeDiv.innerHTML = gosterilecekListe.map(o => {
+            if (o.ozelSatir) {
+                return `<div class="zengin-item-box" style="text-align: center; background: transparent; border: none; font-size: 13px; color: #fff;">...</div>`;
+            }
+            let benMi = o.benim;
+            let sira = o.gercekIndex;
+            let arka = benMi ? 'rgba(255,215,0,0.12)' : (arkaRenk[sira] || '#1a1a1a');
+            let cerceve = benMi ? '2px solid gold' : (kenarRenk[sira] ? '1px solid ' + kenarRenk[sira] : '1px solid #333');
+            let siraYazi = sira <= 3
+                ? `<span style="font-size:20px; margin-right:6px;">${madalyalar[sira - 1]}</span>`
+                : `<span style="display:inline-block; min-width:28px; color:#aaa;">${sira}.</span>`;
+            let benRozet = benMi ? ' <span style="color:gold; font-size:10px;">★ SEN</span>' : '';
+            return `
+                <div class="zengin-item-box ${benMi ? 'highlight-me' : ''}" style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; margin-bottom:6px; background:${arka}; border:${cerceve}; border-radius:8px; font-size:${sira <= 3 ? '14px' : '12px'}; font-weight:${sira <= 3 ? 'bold' : 'normal'}; color:${benMi ? '#fff' : '#ddd'};">
+                    <span style="display:flex; align-items:center;">${siraYazi}<span>${htmlKacis(o.isim)}${benRozet}</span></span>
+                    <span style="color:${benMi ? 'gold' : '#00c853'}; white-space:nowrap; margin-left:8px;">${Math.floor(o.servet).toLocaleString('tr-TR')}</span>
+                </div>`;
+        }).join('');
+    }
+    let siralamaBilgisi = document.getElementById('siralama-bilgisi');
+    if (siralamaBilgisi) siralamaBilgisi.innerText = "Zenginler Listesi: " + benimSira + ". Sıradasınız";
+}
+
+async function zenginlerListesiniGuncelle(zorla) {
+    if (typeof state === 'undefined' || !state) return;
+
+    // Şirket adı başlıklarını güncel tut (eskisi gibi)
+    let sirketBaslikMali = document.getElementById('sirket-adi-mali');
+    let sirketAdiSplash = document.getElementById('kurum-adi-baslik');
+    let kullaniciAdi = "STRATEJİK";
+    if (sirketBaslikMali && sirketBaslikMali.innerText && !sirketBaslikMali.innerText.includes("Yükleniyor")) {
+        kullaniciAdi = sirketBaslikMali.innerText.replace(" A.Ş.", "").trim();
+    } else if (typeof aktifKullaniciAdiKaydi !== 'undefined' && aktifKullaniciAdiKaydi) {
+        kullaniciAdi = aktifKullaniciAdiKaydi;
+    }
+    let aktifSirketAdi = kullaniciAdi.toUpperCase() + " A.Ş.";
+    if (sirketBaslikMali) sirketBaslikMali.innerText = aktifSirketAdi;
+    if (sirketAdiSplash) sirketAdiSplash.innerText = aktifSirketAdi;
+
+    // Sunucudan listeyi sadece gerektiğinde iste
+    let sayfa = document.getElementById('page-liste');
+    let acik = !!sayfa && getComputedStyle(sayfa).display !== 'none';
+    if (!zorla && _zenginOnbellek && Date.now() - _sonZenginIstek < (acik ? 15000 : 60000)) { zenginlerListesiniCiz(); return; }
+    if (_zenginDevam) { zenginlerListesiniCiz(); return; }
+    _zenginDevam = true;
+    _sonZenginIstek = Date.now();
+    try {
+        let r = await fetch('/api/zenginler', { credentials: 'include' });
+        if (r.ok) { let d = await r.json(); if (d && d.basari) _zenginOnbellek = d; }
+    } catch (e) { console.error("Zenginler listesi alınamadı:", e); }
+    finally { _zenginDevam = false; }
+    zenginlerListesiniCiz();
+}
+
+// ---------- 💾 PORTFÖY KAYDI: değişiklik yoksa sunucuya yazma ----------
+let _sonKaydedilenPortfoy = '', _kayitDevamEden = '';
+async function portfoyuSunucuyaKaydet(yeniPortfoy) {
+    if (!yeniPortfoy || typeof state === 'undefined' || !state) return;
+    if (typeof girisYapildi !== 'undefined' && !girisYapildi) return;
+    let govde;
+    try { govde = JSON.stringify(yeniPortfoy); } catch (e) { return; }
+    if (govde === _sonKaydedilenPortfoy || govde === _kayitDevamEden) return;   // değişiklik yok ya da aynı kayıt zaten yolda
+    _kayitDevamEden = govde;
+    try {
+        let response = await fetch('/api/portfoy-guncelle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ portfoy: yeniPortfoy, sonGuncelleme: state._sonGuncelleme })
+        });
+        if (response.status === 401) { console.warn("Oturum açık değil veya düşmüş, portföy sunucuya kaydedilemedi."); return; }
+        if (!response.ok) { console.error("Sunucu hata kodu döndürdü:", response.status); return; }
+        let sonuc = await response.json();
+        if (sonuc.senkron && sonuc.portfoy) { Object.assign(state, sonuc.portfoy); _sonKaydedilenPortfoy = ''; return; }
+        if (!sonuc.basari) { console.error("Portföy kaydedilemedi:", sonuc.mesaj); return; }
+        _sonKaydedilenPortfoy = govde;   // sadece başarılı kayıttan sonra "kaydedildi" say
+    } catch (err) {
+        console.error("Sunucu bağlantı veya JSON ayrıştırma hatası:", err);
+    } finally {
+        _kayitDevamEden = '';
+    }
 }
  
 function changePage(p) {
