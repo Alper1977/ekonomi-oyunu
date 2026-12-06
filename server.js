@@ -129,6 +129,15 @@ const io = new Server(server);
 app.set('trust proxy', 1);
 
 app.use(express.json({ limit: '2mb' }));   // büyük portföyler (yüzlerce konut) kaydedilebilsin
+// Yanıtları sıkıştırır (index.html ~5 kat küçülür). "compression" paketi kurulu değilse sessizce atlanır.
+try { app.use(require('compression')()); console.log('[performans] gzip sıkıştırma açık'); }
+catch (e) { console.log('[performans] "compression" paketi yok, sıkıştırma kapalı (isteğe bağlı: package.json dependencies içine "compression" ekleyin)'); }
+// 700 ms'den uzun süren istekleri günlüğe yazar (yavaşlık olursa nedenini bulmak için)
+app.use((req, res, next) => {
+    const t0 = Date.now();
+    res.on('finish', () => { const ms = Date.now() - t0; if (ms > 700) console.log(`[yavaş] ${req.method} ${req.path} ${ms}ms`); });
+    next();
+});
 // Sadece gerekli dosyalar yayınlanır. Tüm klasörü açmak server.js kodunu (ve disk bağlanmazsa veritabanını) herkese açar.
 app.get('/resimler.js', (req, res) => res.sendFile(__dirname + '/resimler.js'));
 if (fs.existsSync(__dirname + '/public')) app.use(express.static(__dirname + '/public', { dotfiles: 'deny', index: false }));
@@ -158,6 +167,9 @@ app.get('/destek', (req, res) => {
 const veriKlasoru = fs.existsSync('/data') ? '/data' : '.';
 const db = new Database(`${veriKlasoru}/database.db`);
 console.log("SQLite veritabanına başarıyla bağlanıldı."); 
+// İsteğe bağlı hızlandırma: Render'da SQLITE_WAL=1 ortam değişkeni verilirse yazma hızı artar.
+// DİKKAT: yedekleme betiği veritabanı dosyasını doğrudan kopyalıyorsa önce onun WAL ile uyumlu olduğundan emin olun.
+if (process.env.SQLITE_WAL === '1') { db.pragma('journal_mode = WAL'); db.pragma('synchronous = NORMAL'); console.log('[performans] SQLite WAL modu açık'); }
 
 const bots = require('./bots');
 bots.baslat(db);
@@ -183,10 +195,18 @@ function adKullanimda(ad, haricId) {
 setInterval(() => {
   try { bots.dongu(db, ayarOku()); } catch (e) { console.error('Bot döngüsü:', e.message); }
 }, 1000);
+let _botCache = {};
+function botOnbellek(anahtar, uret, ttl) {
+    const c = _botCache[anahtar];
+    if (c && Date.now() - c.zaman < ttl) return c.veri;
+    const v = uret();
+    _botCache[anahtar] = { zaman: Date.now(), veri: v };
+    return v;
+}
 app.get('/api/botlar', (req, res) =>
-  res.json({ basari: true, botlar: bots.liste(ayarOku().satisFiyatlari || {}) }));
+  res.json({ basari: true, botlar: botOnbellek('botlar', () => bots.liste(ayarOku().satisFiyatlari || {}), 10000) }));
 app.get('/api/bot-ilanlar', (req, res) =>
-  res.json({ basari: true, ilanlar: bots.ilanlar(ayarOku().satisFiyatlari || {}) }));
+  res.json({ basari: true, ilanlar: botOnbellek('ilanlar', () => bots.ilanlar(ayarOku().satisFiyatlari || {}), 3000) }));
 // Oturumları çakışmayı önlemek için ayrı bir veritabanında (sessions.db) saklıyoruz
 app.use(session({
     store: new SQLiteStore({
@@ -334,19 +354,26 @@ db.prepare(`CREATE TABLE IF NOT EXISTS giris_kayitlari (
 )`).run();
 db.prepare(`CREATE INDEX IF NOT EXISTS idx_giris_kullanici ON giris_kayitlari(kullanici_id)`).run();
 // Kullanıcı aktifken oturum kaydını açar / günceller
+const _aktifYazim = new Map();   // giriş kaydı -> son veritabanı yazma zamanı
 function aktiviteIsle(req) {
     try {
         if (!req.session || !req.session.kullanici) return;
         const uid = req.session.kullanici.id;
         const simdi = Date.now();
         const kid = req.session.girisKayitId;
+        // Her istekte (12 sn'de bir) diske yazmak yerine dakikada en fazla bir kez yaz
+        const sonYazim = kid ? _aktifYazim.get(kid) : null;
+        if (sonYazim && simdi - sonYazim < 60000) return;
+        if (_aktifYazim.size > 5000) _aktifYazim.clear();
         const satir = kid ? db.prepare(`SELECT id, son_aktif, cikis_tarihi FROM giris_kayitlari WHERE id = ?`).get(kid) : null;
 
         if (!satir || satir.cikis_tarihi || (simdi - satir.son_aktif) > 10 * 60 * 1000) {
             const r = db.prepare(`INSERT INTO giris_kayitlari (kullanici_id, giris_tarihi, son_aktif) VALUES (?, ?, ?)`).run(uid, simdi, simdi);
             req.session.girisKayitId = r.lastInsertRowid;
+            _aktifYazim.set(r.lastInsertRowid, simdi);
         } else {
             db.prepare(`UPDATE giris_kayitlari SET son_aktif = ? WHERE id = ?`).run(simdi, kid);
+            _aktifYazim.set(kid, simdi);
         }
     } catch (e) { /* kayıt hatası oyunu bozmasın */ }
 }
@@ -801,6 +828,7 @@ function oyuncuIlanlariniBotlaraSat() {
                 db.prepare(`UPDATE kullanicilar SET portfoy = ? WHERE id = ?`).run(JSON.stringify(p), ilan.kullanici_id);
                 db.prepare(`DELETE FROM ilanlar WHERE id = ?`).run(ilan.id);
                 bildirimEkle(ilan.kullanici_id, ilanSatisMesaji(ilan.ilan_tipi, satisFiyati, sonuc));
+                ilanCacheTemizle();
                 pushKuyrugaEkle(ilan.kullanici_id, 'ilan', 'İlanınız satıldı 🎉', `${ilan.ilan_tipi} ${Math.round(satisFiyati).toLocaleString('tr-TR')} bedelle satıldı.`);
                 bots.oyuncudanAl(db, ilan.ilan_tipi, satisFiyati, detay.atananKonum);
             })();
@@ -1457,8 +1485,8 @@ function adUygunMu(ad) {
 }
 function konumTemizle(k) { return String(k || '').replace(/[^\p{L}\p{N} ().\-]/gu, '').trim().slice(0, 40) || null; }
 function resimNoTemizle(n) { const x = Number(n); return Number.isFinite(x) ? Math.abs(Math.floor(x)) % 10 : null; }
-function ilanTipiGecerliMi(tip) {
-    const f = ayarOku().satisFiyatlari || {};
+function ilanTipiGecerliMi(tip, fiyatlar) {
+    const f = fiyatlar || ayarOku().satisFiyatlari || {};
     return typeof tip === 'string' && Object.prototype.hasOwnProperty.call(f, tip) && tip !== 'Bayi' && Number(f[tip]) > 0;
 }
 // Satıcının portföyünde bu ilana karşılık gelen varlık var mı?
@@ -1471,8 +1499,9 @@ function ilanVarligiVarMi(portfoy, ilanTipi, varlikId) {
 function ilanlariTemizle() {
     try {
         let silinen = 0;
+        const fiyatlarT = ayarOku().satisFiyatlari || {};
         db.prepare(`SELECT * FROM ilanlar`).all().forEach(il => {
-            let gecerli = ilanTipiGecerliMi(il.ilan_tipi);
+            let gecerli = ilanTipiGecerliMi(il.ilan_tipi, fiyatlarT);
             if (gecerli) {
                 const row = db.prepare(`SELECT portfoy FROM kullanicilar WHERE id = ?`).get(il.kullanici_id);
                 let d = {}; try { d = JSON.parse(il.detaylar || '{}'); } catch (e) {}
@@ -1481,24 +1510,92 @@ function ilanlariTemizle() {
             }
             if (!gecerli) { db.prepare(`DELETE FROM ilanlar WHERE id = ?`).run(il.id); silinen++; }
         });
-        if (silinen > 0) console.log(`[güvenlik] ${silinen} geçersiz/hayalet ilan temizlendi.`);
+        if (silinen > 0) { ilanCacheTemizle(); console.log(`[güvenlik] ${silinen} geçersiz/hayalet ilan temizlendi.`); }
     } catch (e) { console.error('İlan temizliği:', e.message); }
 }
 setTimeout(ilanlariTemizle, 5000);
 
+// --- 🏆 ZENGİNLER LİSTESİ (sunucuda hesaplanır, önbelleğe alınır) ---
+// Eskiden her oyuncu 12 saniyede bir TÜM üyelerin portföyünü indiriyordu (1000 üyede istek başına 5 MB).
+// Artık servet sunucuda hesaplanır, 20 sn önbelleğe alınır; oyuncuya sadece ilk 100 ve kendi sırası gider.
+function sunucuServetHesapla(p, fiyatlar, kurlar, faizOranlari) {
+    let varlik = 0;
+    (p.varliklar || []).forEach(v => {
+        if (!v) return;
+        const f = Number(fiyatlar[v.isim]) || 0;
+        if (v.durum === 'sahip' || v.durum === 'ilan-aktif') varlik += f;
+        else if (v.durum === 'inşaat') varlik += v.isim === 'Konut' ? f * 30 : f;   // Konut yatırımı bitince 30 daire verir
+    });
+    let borc;
+    if (Array.isArray(p.krediler) && p.krediler.length > 0) {
+        borc = p.krediler.reduce((t, kr) => t + ((kr && kr.kalanBorc > 0) ? krediErkenKapamaTutari(kr, faizOranlari) : 0), 0);
+    } else {
+        borc = Number(p.kredi) || 0;
+    }
+    const nakit = Number(p.nakit !== undefined ? p.nakit : p.para) || 0;
+    const vadeli = Number(p.vadeli !== undefined ? p.vadeli : p.vadeliHesap) || 0;
+    const kur = k => (kurlar && kurlar[k] && Number(kurlar[k].satis)) || 0;
+    return nakit + vadeli + varlik + (Number(p.altin) || 0) * kur('altin') + (Number(p.dolar) || 0) * kur('dolar') + (Number(p.euro) || 0) * kur('euro') - borc;
+}
+
+let _zenginCache = { zaman: 0, siralama: [] };
+function zenginleriHesapla() {
+    const ayar = ayarOku();
+    const fiyatlar = ayar.satisFiyatlari || {}, kurlar = ayar.kurlar || {}, faiz = ayar.faizOranlari || {};
+    const liste = [];
+    db.prepare(`SELECT id, adsoyad, portfoy FROM kullanicilar`).all().forEach(r => {
+        let p = {};
+        try { p = JSON.parse(r.portfoy || '{}'); } catch (e) {}
+        liste.push({ uid: r.id, ad: adGoster(r.adsoyad) || 'İsimsiz Şirket', servet: sunucuServetHesapla(p, fiyatlar, kurlar, faiz), bot: false });
+    });
+    try { bots.liste(fiyatlar).forEach(b => liste.push({ uid: null, isim: b.isim, servet: Number(b.servet) || 0, bot: true })); } catch (e) {}
+    liste.sort((a, b) => b.servet - a.servet);
+    _zenginCache = { zaman: Date.now(), siralama: liste };
+}
+function zenginleriAl() {
+    if (Date.now() - _zenginCache.zaman > 20000) zenginleriHesapla();
+    return _zenginCache.siralama;
+}
+
+app.get('/api/zenginler', (req, res) => {
+    if (!req.session || !req.session.kullanici) return res.status(401).json({ basari: false });
+    try {
+        const uid = req.session.kullanici.id;
+        const s = zenginleriAl();
+        const liste = s.slice(0, 100).map(e => e.bot ? { isim: e.isim, servet: e.servet, bot: true } : { ad: e.ad, servet: e.servet, benim: e.uid === uid });
+        const idx = s.findIndex(e => !e.bot && e.uid === uid);
+        res.json({ basari: true, liste, toplam: s.length, benimSira: idx >= 0 ? idx + 1 : null, benimServet: idx >= 0 ? s[idx].servet : null });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+
+// Eski istemciler için: giriş ister ve portföy yerine sadece servet döner (herkesin verisi artık açık değil)
+app.get('/api/kullanicilar-liste', (req, res) => {
+    if (!req.session || !req.session.kullanici) return res.status(401).json({ basari: false });
+    try {
+        res.json({ basari: true, uyeler: zenginleriAl().filter(e => !e.bot).map(e => ({ adsoyad: e.ad, servet: e.servet, portfoy: { nakit: e.servet } })) });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+
+// --- İlan listesi önbelleği (5 sn; ilan eklenince/satılınca/silinince hemen temizlenir) ---
+let _ilanCache = { zaman: 0, liste: null };
+function ilanCacheTemizle() { _ilanCache = { zaman: 0, liste: null }; _botCache = {}; }
+
 app.get('/api/ilanlar', (req, res) => {
     try {
-        const ilanlar = db.prepare(`SELECT * FROM ilanlar`).all().filter(il => ilanTipiGecerliMi(il.ilan_tipi));
+        if (!_ilanCache.liste || Date.now() - _ilanCache.zaman > 5000) {
+            const fiyatlar = ayarOku().satisFiyatlari || {};
+            _ilanCache = {
+                zaman: Date.now(),
+                liste: db.prepare(`SELECT * FROM ilanlar`).all()
+                    .filter(il => ilanTipiGecerliMi(il.ilan_tipi, fiyatlar))
+                    .map(ilan => {
+                        let d = {}; try { d = JSON.parse(ilan.detaylar || '{}'); } catch (e) {}
+                        return { ...ilan, satici_adsoyad: adGoster(ilan.satici_adsoyad), detaylar: d };
+                    })
+            };
+        }
         const aktifKullaniciId = req.session && req.session.kullanici ? req.session.kullanici.id : null;
-
-        const duzenlenmisIlanlar = ilanlar.map(ilan => ({
-            ...ilan,
-            satici_adsoyad: adGoster(ilan.satici_adsoyad),
-            detaylar: JSON.parse(ilan.detaylar || '{}'),
-            benim_mi: aktifKullaniciId && ilan.kullanici_id === aktifKullaniciId
-        }));
-
-        res.json({ basari: true, ilanlar: duzenlenmisIlanlar });
+        res.json({ basari: true, ilanlar: _ilanCache.liste.map(i => ({ ...i, benim_mi: aktifKullaniciId && i.kullanici_id === aktifKullaniciId })) });
     } catch (err) {
         res.status(500).json({ basari: false, mesaj: err.message });
     }
@@ -1550,6 +1647,7 @@ app.post('/api/ilan-ekle', (req, res) => {
         });
 
         const yeniIlanId = transaction();
+        ilanCacheTemizle();
         res.json({ basari: true, id: yeniIlanId, mesaj: "İlan başarıyla yayınlandı." });
     } catch (err) {
         res.status(400).json({ basari: false, mesaj: err.message });
@@ -1678,6 +1776,7 @@ app.post('/api/ilan-satin-al', (req, res) => {
         });
 
         const sonuc = transaction();
+        ilanCacheTemizle();
         if (sonuc && sonuc.gecersiz) {
             return res.status(400).json({ basari: false, mesaj: "Bu ilan artık geçerli değil." });
         }
@@ -1744,6 +1843,7 @@ app.post('/api/ilan-sil', (req, res) => {
         });
 
         transaction();
+        ilanCacheTemizle();
         res.json({ basari: true, mesaj: "İlan başarıyla kaldırıldı." });
     } catch (err) {
         console.error("İlan silme hatası:", err);
@@ -1793,6 +1893,8 @@ app.post('/api/admin/ayar-guncelle', adminZorunlu, (req, res) => {
         kayitPaketi.yonler = yonleriHesapla(eskiAyarlarPush, kayitPaketi);
         db.prepare(`INSERT OR REPLACE INTO oyun_ayarlari (id, ayarlar) VALUES (1, ?)`).run(JSON.stringify(kayitPaketi));
         piyasaDegisimiBildir(eskiAyarlarPush, kayitPaketi);
+        ilanCacheTemizle();
+        _zenginCache.zaman = 0;   // fiyatlar/kurlar değişti: servetler yeniden hesaplansın
 
         // 🌟 DÜZELTME: Sadece süreler (faizSuresi, taksitSuresi, kiraSuresi, sirketKazancSuresi vb.)
         // gerçekten değiştiyse kullanıcıların zaman sayacını sıfırla. Fiyat, kur, gelir gibi
@@ -2030,6 +2132,7 @@ app.post('/api/hesabi-sil', (req, res) => {
 
         db.transaction(() => {
             db.prepare(`DELETE FROM ilanlar WHERE kullanici_id = ?`).run(userId);
+            ilanCacheTemizle();
             db.prepare(`DELETE FROM giris_kayitlari WHERE kullanici_id = ?`).run(userId);
             db.prepare(`DELETE FROM push_tokenlari WHERE kullanici_id = ?`).run(userId);
             db.prepare(`DELETE FROM push_kuyrugu WHERE kullanici_id = ?`).run(userId);
@@ -2265,6 +2368,7 @@ app.post('/api/admin/uye-sil', adminZorunlu, (req, res) => {
 
         db.transaction(() => {
             db.prepare(`DELETE FROM ilanlar WHERE kullanici_id = ?`).run(id);
+            ilanCacheTemizle();
             db.prepare(`DELETE FROM giris_kayitlari WHERE kullanici_id = ?`).run(id);
             db.prepare(`DELETE FROM push_tokenlari WHERE kullanici_id = ?`).run(id);
             db.prepare(`DELETE FROM push_kuyrugu WHERE kullanici_id = ?`).run(id);
@@ -2278,34 +2382,6 @@ app.post('/api/admin/uye-sil', adminZorunlu, (req, res) => {
         res.status(500).json({ basari: false, mesaj: err.message });
     }
 });
-app.get('/api/kullanicilar-liste', (req, res) => {
-    try {
-        const rows = db.prepare(`SELECT adsoyad, portfoy FROM kullanicilar`).all();
-
-        let uyeler = rows.map(row => {
-            let portfoyData = {};
-            try {
-                if (typeof row.portfoy === 'string') {
-                    portfoyData = JSON.parse(row.portfoy);
-                } else if (typeof row.portfoy === 'object' && row.portfoy !== null) {
-                    portfoyData = row.portfoy;
-                }
-            } catch (e) {
-                portfoyData = {};
-            }
-
-            return {
-                adsoyad: adGoster(row.adsoyad) || 'İsimsiz Şirket',
-                portfoy: portfoyData
-            };
-        });
-
-        res.json({ basari: true, uyeler: uyeler });
-    } catch (err) {
-        return res.status(500).json({ basari: false, mesaj: err.message });
-    }
-});
-
 io.on('connection', (socket) => {
     console.log('Bir kullanıcı socket üzerinden bağlandı:', socket.id);
     socket.on('disconnect', () => {
