@@ -4803,10 +4803,10 @@ function pushDinleyicileriKur(PN) {
     });
     // Uygulama açıkken gelen bildirim: ekranda zaten güncel, sadece uygulama içi bildirimleri kontrol et
     PN.addListener('pushNotificationReceived', () => {
-        if (typeof bildirimleriKontrolEt === 'function') bildirimleriKontrolEt();
+        if (typeof bildirimleriKontrolEt === 'function') bildirimleriKontrolEt(); oyunuHemenYenile();
      
     });
- oyunuHemenYenile();
+ 
     // Bildirime dokununca Mali Tablo açılır
     PN.addListener('pushNotificationActionPerformed', () => {
         try { changePage('page-mali'); oyunuHemenYenile(); } catch (e) {}
