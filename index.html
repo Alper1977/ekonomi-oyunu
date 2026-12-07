@@ -1808,6 +1808,7 @@ async function sistemeGirisYap() {
         paraYagmuruBaslat();
         splashBaslangicZamani = Date.now();
         changePage('page-splash');
+        try { await Promise.race([anaDongu(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
         await splashBekleVeGec('page-mali');
         pushBaslat();
 
@@ -2654,7 +2655,16 @@ function islemGerceklessin(isim, bedel, tip, krediKullaniliyor = false, krediID 
 let sonKiraZamani = Date.now();
 
 
-setInterval(async () => {
+let _anaDonguSozu = null, _anaDonguBasladi = 0;
+function anaDongu() {
+    // Zaten çalışıyorsa aynı işi bekle. 20 saniyeden uzun sürmüşse takılmış sayılır ve yenisi başlatılır.
+    if (_anaDonguSozu && Date.now() - _anaDonguBasladi < 20000) return _anaDonguSozu;
+    _anaDonguBasladi = Date.now();
+    const soz = anaDonguAsil().catch(e => console.error('Ana döngü hatası:', e)).finally(() => { if (_anaDonguSozu === soz) _anaDonguSozu = null; });
+    _anaDonguSozu = soz;
+    return soz;
+}
+async function anaDonguAsil() {
  try {
         let res = await fetch('/api/oyun-ayarlari');
         let sonuc = await res.json();
@@ -2974,7 +2984,7 @@ if (typeof veriDegisti !== 'undefined' && veriDegisti && typeof portfoyuSunucuya
     portfoyuSunucuyaKaydet(state);
     veriDegisti = false; // Bayrağı sıfırlayarak sürekli istek atılmasını önleyelim
 }
-}, 12000);
+setInterval(anaDongu, 12000);
     
 let _guncelleCalisiyor = false;
 async function guncelle() {
@@ -4794,10 +4804,11 @@ function pushDinleyicileriKur(PN) {
     // Uygulama açıkken gelen bildirim: ekranda zaten güncel, sadece uygulama içi bildirimleri kontrol et
     PN.addListener('pushNotificationReceived', () => {
         if (typeof bildirimleriKontrolEt === 'function') bildirimleriKontrolEt();
+     oyunuHemenYenile();
     });
     // Bildirime dokununca Mali Tablo açılır
     PN.addListener('pushNotificationActionPerformed', () => {
-        try { changePage('page-mali'); } catch (e) {}
+        try { changePage('page-mali'); oyunuHemenYenile(); } catch (e) {}
     });
 }
 
@@ -5136,6 +5147,30 @@ async function portfoyuSunucuyaKaydet(yeniPortfoy) {
         _kayitDevamEden = '';
     }
 }
+// ---------- ⚡ AĞ ZAMAN AŞIMI + UYGULAMA ÖNE GELİNCE HEMEN YENİLE ----------
+// Takılan bir ağ isteği oyunu kilitlemesin: 15 saniyede yanıt gelmezse istek iptal edilir (mevcut try/catch bloklar zaten yakalar).
+const _gercekFetch = window.fetch.bind(window);
+window.fetch = function (url, opts) {
+    if (opts && opts.signal) return _gercekFetch(url, opts);
+    const ctrl = new AbortController();
+    const zamanlayici = setTimeout(() => ctrl.abort(), 15000);
+    return _gercekFetch(url, Object.assign({}, opts || {}, { signal: ctrl.signal })).finally(() => clearTimeout(zamanlayici));
+};
+
+// Bildirime dokunup uygulamaya dönünce, 12 saniyelik döngüyü beklemeden veriler (kur, faiz, portföy, tahsilat) anında güncellenir.
+let _sonOnePlan = 0;
+function oyunuHemenYenile() {
+    if (typeof state === 'undefined' || !state) return;
+    if (['page-giris-yap', 'page-giris', 'page-sifre-sifirla', 'page-splash'].includes(state.aktifSayfa)) return;   // giriş yapılmadıysa gerek yok
+    if (Date.now() - _sonOnePlan < 2000) return;
+    _sonOnePlan = Date.now();
+    if (typeof anaDongu === 'function') anaDongu();
+    if (typeof bildirimSayisiniGuncelle === 'function') bildirimSayisiniGuncelle();
+    if (typeof bildirimleriKontrolEt === 'function') bildirimleriKontrolEt();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) oyunuHemenYenile(); });
+window.addEventListener('focus', oyunuHemenYenile);
+window.addEventListener('pageshow', oyunuHemenYenile);
  
 function changePage(p) {
     let hedefSayfa = document.getElementById(p);
@@ -6284,6 +6319,7 @@ window.addEventListener('DOMContentLoaded', async () => {
                     }
                 }
 
+                try { await Promise.race([anaDongu(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
                 await splashBekleVeGec('page-mali');
                 pushBaslat();
               
