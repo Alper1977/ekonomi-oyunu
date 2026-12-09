@@ -2070,7 +2070,7 @@ async function portfoyuSenkronizeEt() {
                 let sunucuVarliklar = user.portfoy.varliklar || [];
 
                 // İşlemde olan (lokal olarak güncellenmiş) varlıklarımızı koruyalım
-                let islemdekiVarliklar = state.varliklar.filter(v => v._islemde);
+                let islemdekiVarliklar = state.varliklar.filter(v => v._islemde && Date.now() - (v._islemdeBas || 0) < 20000);
 
                 // Sunucudan gelen listede olup işlemde olanları koruyarak state'i güncelleyelim
                 state.varliklar = sunucuVarliklar.map(sunucuV => {
@@ -2704,7 +2704,7 @@ async function anaDonguAsil() {
 
         if (portfoyVerisi) {
         let ilanKilidi = (Date.now() - (window._sonIlanIslemZamani || 0) < 6000) ||
-                     (state.varliklar || []).some(v => v && v._islemde);
+                     (state.varliklar || []).some(v => v && v._islemde && Date.now() - (v._islemdeBas || 0) < 20000);
 
         if (portfoyVerisi.varliklar && !ilanKilidi) state.varliklar = portfoyVerisi.varliklar;
         if (portfoyVerisi.nakit !== undefined) {
@@ -4249,12 +4249,12 @@ function ilanaCikar(id) {
     if (!v) return;
     
     // 🌟 Zaten işlemde veya ilandaysa anında çık (Çift tıklama ve spam koruması)
-    if (v._islemde || v.durum === 'ilan-aktif' || v.durum === 'satildi' || v.durum === 'satildi-bekliyor') {
+    if ((v._islemde && Date.now() - (v._islemdeBas || 0) < 20000) || v.durum === 'ilan-aktif' || v.durum === 'satildi' || v.durum === 'satildi-bekliyor') {
         return;
     }
      
     // İşaretle ve kilitle
-    v._islemde = true;
+    v._islemde = true; v._islemdeBas = Date.now();
     if (v.resimNo === undefined || v.resimNo === null) v.resimNo = hashNo('v' + v.id);
     v.durum = 'ilan-aktif';
     v.ilanVerilisZamani = Date.now();
@@ -5173,6 +5173,92 @@ function oyunuHemenYenile() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) oyunuHemenYenile(); });
 window.addEventListener('focus', oyunuHemenYenile);
 window.addEventListener('pageshow', oyunuHemenYenile);
+
+// ---------- 💳 İLANDAN KREDİLİ SATIN ALMA: kredi sunucuda, satın almayla aynı işlemde açılır ----------
+// (Yatırım için alınan krediler eskisi gibi çalışır.)
+function krediyiKesinOnayla() {
+    if (tempIslem && tempIslem.kapsam === 'ilan') return ilanKredisiniKesinOnayla();
+    return krediyiKesinOnaylaEski();
+}
+
+async function ilanKredisiniKesinOnayla() {
+    if (!tempIslem || window._ilanKrediDevam) return;
+    window._ilanKrediDevam = true;
+    window._sonIlanIslemZamani = Date.now();
+    let { inputId, vadeInputId, isim, bedel, ilanId, miktar, vade, aylikTaksit, faiz } = tempIslem;
+    let miktarInput = document.getElementById(inputId);
+    let vadeSelect = document.getElementById(vadeInputId);
+    const temizle = () => { if (miktarInput) miktarInput.value = ''; if (vadeSelect) vadeSelect.value = '48'; tempIslem = null; };
+    const reddet = (mesaj) => { temizle(); modalGoster(mesaj); };
+    try {
+        if (state.krediler && state.krediler.some(kr => (kr.ustUsteOdenmeyen || 0) > 0 || kr.icradanKalanBorc === true)) {
+            return reddet(`⚠️ <b>KREDİ REDDEDİLDİ</b><br><br>Gecikmiş taksitleriniz veya icradan kalan ödenmemiş borcunuz bulunuyor. Borcunuzu tamamen kapatana kadar yeni kredi kullanamazsınız!`);
+        }
+        let maxLimit = state.krediLimiti || 0;
+        let i = Number(faiz) || 0;
+        let maxIzinTaksit = i === 0 ? maxLimit / 48 : maxLimit * (i * Math.pow(1 + i, 48)) / (Math.pow(1 + i, 48) - 1);
+        if (aylikTaksit > maxIzinTaksit + 1.0 && vade < 48) {
+            return reddet(`⚠️ <b>ÖDEME GÜCÜ YETERSİZ</b><br><br>Seçtiğiniz vade ile aylık taksitiniz ödeme kapasitenizi aşıyor! Bu vadeye ödeme gücünüz yetmiyor.`);
+        }
+        if (miktar > bedel) {
+            return reddet("Fazla kredi talep ettiniz! Çekebileceğiniz kredi miktarı ürün bedelinden fazla olamaz.");
+        }
+        let maksimumKredi = bedel * 0.70;
+        if (miktar > maksimumKredi + 0.5) {
+            return reddet(`⚠️ <b>Kredi Sınırı Aşıldı!</b><br><br>Bir varlık için en fazla <b>%70</b> oranında kredi kullanabilirsiniz (Max Kredi: ${Math.floor(maksimumKredi).toLocaleString('tr-TR')}). En az %30 peşinat ödemelisiniz.`);
+        }
+        let gerekenPesinat = bedel - miktar;
+        if (gerekenPesinat / bedel * 100 < 30 - 1e-9) {
+            return reddet(`⚠️ <b>Yetersiz Peşinat Oranı!</b><br><br>Vereceğiniz peşinat oranı (%${(gerekenPesinat / bedel * 100).toFixed(1)}) <b>en az %30</b> olmalıdır. Daha fazla peşinat ödeyerek kredi miktarını düşürebilirsiniz.`);
+        }
+        if (state.nakit < gerekenPesinat) {
+            return reddet(`⚠️ <b>Yetersiz Nakit (Peşinat)!</b><br><br>Bu varlığı alabilmek için gereken <b>peşinat (${Math.floor(gerekenPesinat).toLocaleString('tr-TR')})</b> kasanızda bulunmamaktadır. Kredi onaylanmadı.`);
+        }
+        if (miktar > state.krediLimiti) {
+            return reddet("Kredi limitiniz yetersiz!");
+        }
+
+        let kamuKonumGonder = (!ilanId && typeof arsaKonumunuAl === 'function') ? arsaKonumunuAl(isim) : null;
+        temizle();   // çift tıklamayla ikinci istek gitmesin
+        try {
+            await portfoyuSunucuyaKaydet(state);   // bekleyen değişiklikler önce sunucuya ulaşsın
+            let res = await fetch('/api/ilan-satin-al', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({
+                    ilanId: ilanId || null,
+                    odenenNakit: gerekenPesinat,
+                    krediVade: vade,
+                    ilanIsmi: isim,
+                    detaylarAtananKonum: kamuKonumGonder,
+                    detaylarResimNo: (!ilanId && typeof kamuResimAl === 'function') ? kamuResimAl(isim) : undefined
+                })
+            });
+            let sonuc = await res.json();
+            if (!sonuc.basari) {
+                // Satın alma olmadı: kredi de açılmadı, hiçbir şey değişmedi
+                modalGoster("İşlem Başarısız: " + (sonuc.mesaj || "Satın alma gerçekleşmedi."));
+                if (typeof ilanlariGuncelle === 'function') ilanlariGuncelle();
+                return;
+            }
+            let yp = sonuc.yeniPortfoy || {};
+            if (yp.nakit !== undefined) { state.nakit = yp.nakit; state.para = yp.nakit; }
+            if (Array.isArray(yp.varliklar)) state.varliklar = yp.varliklar;
+            if (Array.isArray(yp.krediler)) { state.krediler = yp.krediler; state.kredi = yp.kredi || 0; state.taksit = yp.taksit || 0; }
+            window._sonIlanIslemZamani = Date.now();
+            if (typeof guncelle === 'function') guncelle();
+            if (typeof ilanlariGuncelle === 'function') ilanlariGuncelle();
+            modalGoster("Kredi onaylandı, peşinat tahsil edildi ve mülk envanterinize eklendi.<br><br>Kasanızdan peşinat için " + Math.floor(gerekenPesinat).toLocaleString('tr-TR') + " nakit tahsil edilmiştir.");
+        } catch (err) {
+            console.error("Kredili satın alma hatası:", err);
+            modalGoster("Bağlantı sorunu oluştu. İşlemin sonucunu sunucudan kontrol ediyoruz; lütfen Varlıklarım ve Mali Tablo'ya bakın.");
+            if (typeof portfoyuSenkronizeEt === 'function') await portfoyuSenkronizeEt();   // gerçek durumu sunucudan al
+        }
+    } finally {
+        window._ilanKrediDevam = false;
+    }
+}
  
 function changePage(p) {
     let hedefSayfa = document.getElementById(p);
@@ -5290,7 +5376,7 @@ function krediIslem(inputId, vadeInputId, isim, bedel, kapsam, ilanId = null) {
     modalGoster(`Kredi Tutarı: ${miktar.toLocaleString()} Aylık Taksit: ${Math.round(aylikTaksit).toLocaleString()} Toplam Geri Ödeme: ${Math.round(toplamGeriOdeme).toLocaleString()} Vade: ${vade} Ay\n\nOnaylıyor musunuz?`, onayHTML);
 } 
     
-function krediyiKesinOnayla() {
+function krediyiKesinOnaylaEski() {
     if (!tempIslem) return;
     window._sonIlanIslemZamani = Date.now();
     let sorunluKrediVar = state.krediler && state.krediler.some(kr => (kr.ustUsteOdenmeyen || 0) > 0 || (kr.icradanKalanBorc === true));
