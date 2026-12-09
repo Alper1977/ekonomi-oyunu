@@ -1513,7 +1513,30 @@ function ilanlariTemizle() {
         if (silinen > 0) { ilanCacheTemizle(); console.log(`[güvenlik] ${silinen} geçersiz/hayalet ilan temizlendi.`); }
     } catch (e) { console.error('İlan temizliği:', e.message); }
 }
-setTimeout(ilanlariTemizle, 5000);
+// Açılışta: eski hatalardan kalan takılı "işlemde" işaretlerini ve ilanı olmadığı hâlde "ilanda" görünen varlıkları düzeltir
+function bayatBayraklariTemizle() {
+    try {
+        let duzeltilen = 0, ilanDuzeltilen = 0;
+        db.prepare(`SELECT id, portfoy FROM kullanicilar`).all().forEach(u => {
+            let p; try { p = JSON.parse(u.portfoy || '{}'); } catch (e) { return; }
+            if (!Array.isArray(p.varliklar)) return;
+            const ilanlar = db.prepare(`SELECT id, detaylar FROM ilanlar WHERE kullanici_id = ?`).all(u.id);
+            const ilanVarlikIdleri = new Set(), ilanIdleri = new Set(ilanlar.map(i => String(i.id)));
+            ilanlar.forEach(i => { try { const d = JSON.parse(i.detaylar || '{}'); if (d.varlikId !== undefined && d.varlikId !== null) ilanVarlikIdleri.add(String(d.varlikId)); } catch (e) {} });
+            let degisti = false;
+            p.varliklar.forEach(v => {
+                if (!v) return;
+                if (v._islemde !== undefined || v._islemdeBas !== undefined) { delete v._islemde; delete v._islemdeBas; degisti = true; duzeltilen++; }
+                if (v.durum === 'ilan-aktif' && !ilanVarlikIdleri.has(String(v.id)) && !(v.sunucuIlanId && ilanIdleri.has(String(v.sunucuIlanId)))) {
+                    v.durum = 'sahip'; delete v.sunucuIlanId; delete v.ilanSahibi; delete v.ilanVerilisZamani; degisti = true; ilanDuzeltilen++;
+                }
+            });
+            if (degisti) db.prepare(`UPDATE kullanicilar SET portfoy = ? WHERE id = ?`).run(JSON.stringify(p), u.id);
+        });
+        if (duzeltilen || ilanDuzeltilen) console.log(`[düzeltme] ${duzeltilen} takılı "işlemde" işareti temizlendi, ${ilanDuzeltilen} hayalet ilan durumu "sahip"e çevrildi.`);
+    } catch (e) { console.error('Bayrak temizliği:', e.message); }
+}
+setTimeout(() => { ilanlariTemizle(); bayatBayraklariTemizle(); }, 5000);
 
 // --- 🏆 ZENGİNLER LİSTESİ (sunucuda hesaplanır, önbelleğe alınır) ---
 // Eskiden her oyuncu 12 saniyede bir TÜM üyelerin portföyünü indiriyordu (1000 üyede istek başına 5 MB).
@@ -1662,6 +1685,7 @@ app.post('/api/ilan-satin-al', (req, res) => {
     const aliciId = req.session.kullanici.id;
     // Fiyat ve varlık türü istemciden alınmaz; sunucu kendi fiyat listesini kullanır
     const { ilanId, odenenNakit, ilanIsmi } = req.body;
+    const krediVade = Number(req.body.krediVade);
     let guncelAliciPortfoy = null;
 
     try {
@@ -1744,12 +1768,33 @@ app.post('/api/ilan-satin-al', (req, res) => {
 
             const yeniBlokeDurumu = tahsilEdilecekTutar < ilanFiyat - 0.5;
 
+            // KREDİ: peşinat fiyattan azsa kalan tutar için kredi BURADA, satın almayla aynı işlemde açılır.
+            // (Eskiden oyun krediyi önce kendi içinde açıyordu; satın alma reddedilirse borç hayalet olarak kalıyordu.)
+            let yeniKredi = null;
+            if (yeniBlokeDurumu) {
+                if (![12, 24, 36, 48].includes(krediVade)) {
+                    throw new Error("Kredi vadesi eksik. Uygulamayı tamamen kapatıp yeniden açın.");
+                }
+                if ((aliciPortfoy.krediler || []).some(kr => kr && ((kr.ustUsteOdenmeyen || 0) > 0 || kr.icradanKalanBorc === true))) {
+                    throw new Error("Gecikmiş taksitleriniz veya icradan kalan borcunuz varken yeni kredi kullanamazsınız!");
+                }
+                const anapara = ilanFiyat - tahsilEdilecekTutar;
+                const fz = Number((ayarOku().faizOranlari || {}).yatirimKredisiYuzde);
+                const aylikFaiz = (Number.isFinite(fz) && fz > 0) ? (fz > 1 ? fz / 100 : fz) : 0;
+                const aylikTaksit = aylikFaiz === 0 ? anapara / krediVade
+                    : anapara * (aylikFaiz * Math.pow(1 + aylikFaiz, krediVade)) / (Math.pow(1 + aylikFaiz, krediVade) - 1);
+                yeniKredi = { id: Date.now() + Math.random(), isim: ilanTipi, kalanBorc: aylikTaksit * krediVade, taksit: aylikTaksit, faiz: aylikFaiz, ustUsteOdenmeyen: 0, icradanKalanBorc: false };
+                aliciPortfoy.krediler = (aliciPortfoy.krediler || []).concat([yeniKredi]);
+                aliciPortfoy.kredi = aliciPortfoy.krediler.reduce((t, k) => t + (k.kalanBorc || 0), 0);
+                aliciPortfoy.taksit = aliciPortfoy.krediler.reduce((t, k) => t + (k.icradanKalanBorc ? 0 : (k.taksit || k.taksitTutu || 0)), 0);
+            }
+
             aliciPortfoy.varliklar.push({
                 id: Date.now() + Math.random(),
                 isim: ilanTipi,
                 durum: 'sahip',
                 bloke: yeniBlokeDurumu,
-                krediID: null,
+                krediID: yeniKredi ? yeniKredi.id : null,
                 atananKonum: detaylarObj.atananKonum || null, resimNo: resimNoSonuc
             });
 
@@ -2255,6 +2300,8 @@ app.post('/api/portfoy-guncelle', (req, res) => {
 
     const userId = req.session.kullanici.id;
     let yeniPortfoy = req.body.portfoy || {};
+    // _islemde / _islemdeBas yalnızca ekrandaki geçici işaretlerdir; sunucuya kaydedilirse varlık sonsuza dek "işlemde" kalır
+    if (Array.isArray(yeniPortfoy.varliklar)) yeniPortfoy.varliklar.forEach(v => { if (v) { delete v._islemde; delete v._islemdeBas; } });
 
   // 🌟 YENİ: Önce sunucu ekonomisini (kira/faiz/taksit/icra) güncel zamana getir.
     // Eğer bu sırada dönemsel bir gelir/kesinti uygulandıysa, client'ın elindeki
@@ -2332,6 +2379,32 @@ if (mevcutRow && mevcutRow.portfoy) {
         return res.status(500).json({ basari: false, mesaj: err.message });
     }
 });
+// 🧹 ADMIN: Sahipsiz krediler = hiçbir varlığa bağlı olmayan (icra olmayan) krediler. Varsayılan SADECE listeler.
+// Silmek için adresin sonuna ?uygula=1 ekleyin.
+app.get('/api/admin/yetim-krediler', adminZorunlu, (req, res) => {
+    try {
+        const uygula = req.query.uygula === '1';
+        const sonuc = [];
+        db.prepare(`SELECT id, adsoyad, email, portfoy FROM kullanicilar`).all().forEach(u => {
+            let p; try { p = JSON.parse(u.portfoy || '{}'); } catch (e) { return; }
+            const yetim = (p.krediler || []).filter(kr => kr && kr.kalanBorc > 0 && !kr.icradanKalanBorc &&
+                !(p.varliklar || []).some(v => v && v.krediID && String(v.krediID) === String(kr.id)));
+            if (yetim.length === 0) return;
+            sonuc.push({ uye: u.adsoyad, email: u.email, krediler: yetim.map(k => ({ isim: k.isim, kalanBorc: Math.round(k.kalanBorc), aylikTaksit: Math.round(k.taksit || 0) })) });
+            if (uygula) {
+                const idler = new Set(yetim.map(k => String(k.id)));
+                p.krediler = p.krediler.filter(k => !(k && idler.has(String(k.id))));
+                p.kredi = p.krediler.reduce((t, k) => t + (k.kalanBorc || 0), 0);
+                p.taksit = p.krediler.reduce((t, k) => t + (k.icradanKalanBorc ? 0 : (k.taksit || k.taksitTutu || 0)), 0);
+                if (p.krediler.length === 0) { p.kredi = 0; p.taksit = 0; }
+                db.prepare(`UPDATE kullanicilar SET portfoy = ? WHERE id = ?`).run(JSON.stringify(p), u.id);
+            }
+        });
+        res.json({ basari: true, uygulandi: uygula, etkilenenUye: sonuc.length, ayrinti: sonuc,
+                   not: uygula ? 'Sahipsiz krediler silindi.' : 'Henüz hiçbir şey silinmedi. Silmek için adresin sonuna ?uygula=1 ekleyin.' });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+
 // 👥 ADMIN: Üye listesi
 app.get('/api/admin/uyeler', adminZorunlu, (req, res) => {
     try {
