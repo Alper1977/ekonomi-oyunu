@@ -6,7 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, interactive-widget=overlays-content, viewport-fit=cover">
     <meta charset="UTF-8">
     <title>Ecarix</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.js"></script>
+    <script>if (typeof Chart === 'undefined') { document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"><\/script>'); }</script>    
 
 
     <style>   
@@ -319,7 +320,7 @@ button:disabled { opacity: 0.65; }
         
         <input type="text" id="sifirla-kod" placeholder="E-postanıza Gelen Kod"  autocomplete="off" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px; margin-bottom: 8px; display: none;">
 
-        <input type="password" id="yeni-sifre" placeholder="Yeni Şifre" autocomplete="new-password" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px; margin-bottom: 8px; display: none;">
+        <input type="password" id="yeni-sifre" placeholder="Yeni Şifre (en az 8 karakter)" autocomplete="new-password" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px; margin-bottom: 8px; display: none;">
         
         <input type="password" id="yeni-sifre-tekrar" placeholder="Yeni Şifre (Tekrar)" autocomplete="new-password" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px; margin-bottom: 8px; display: none;">
 
@@ -344,7 +345,7 @@ button:disabled { opacity: 0.65; }
                 
                 <input type="email" id="uye-email" placeholder="E-Posta Adresi" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px;">
                 
-                <input type="password" id="uye-sifre" placeholder="Şifre" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px;">
+                <input type="password" id="uye-sifre" placeholder="Şifre (en az 8 karakter)" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px;">
                 
                 <input type="password" id="uye-sifre-tekrar" placeholder="Şifre Tekrarla" style="width: 100%; box-sizing: border-box; padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 13px;">
                 
@@ -1511,6 +1512,10 @@ async function uyeligiTamamlaBasildi() {
         return;
     }
 
+    if (sifre.length < 8) {
+        if (hataDiv) { hataDiv.innerText = "⚠️ Şifre en az 8 karakter olmalıdır!"; hataDiv.style.display = 'block'; }
+        return;
+    }
     if (sifre !== sifreTekrar) {
         if (hataDiv) {
             hataDiv.innerText = "⚠️ Şifreler birbiriyle uyuşmuyor!";
@@ -2213,9 +2218,9 @@ async function sifreyiSifirlaVeKaydet() {
         return;
     }
 
-    if (!yeniSifre || yeniSifre.length < 2) {
+    if (!yeniSifre || yeniSifre.length < 8) {
         hataKutusu.style.display = 'block';
-        hataKutusu.innerText = "Lütfen geçerli bir yeni şifre girin.";
+        hataKutusu.innerText = "Yeni şifre en az 8 karakter olmalıdır.";
         return;
     }
 
