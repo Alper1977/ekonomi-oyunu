@@ -128,6 +128,22 @@ const io = new Server(server);
 
 app.set('trust proxy', 1);
 
+// --- 🛡️ GÜVENLİK BAŞLIKLARI ---
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    // Betik kaynaklarını kısıtlamayan, uygulamayı bozmayacak koruyucu yönergeler: sayfanın başka sitede çerçeveye alınmasını (clickjacking),
+    // <base> enjeksiyonunu, eklenti yüklemeyi ve formun başka adrese yönlendirilmesini engeller
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'");
+    if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+    if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');   // kişisel veriler hiçbir yerde önbelleğe alınmasın
+    next();
+});
+// --- /GÜVENLİK BAŞLIKLARI ---
+
 app.use(express.json({ limit: '2mb' }));   // büyük portföyler (yüzlerce konut) kaydedilebilsin
 // Yanıtları sıkıştırır (index.html ~5 kat küçülür). "compression" paketi kurulu değilse sessizce atlanır.
 try { app.use(require('compression')()); console.log('[performans] gzip sıkıştırma açık'); }
@@ -208,6 +224,7 @@ app.get('/api/botlar', (req, res) =>
 app.get('/api/bot-ilanlar', (req, res) =>
   res.json({ basari: true, ilanlar: botOnbellek('ilanlar', () => bots.ilanlar(ayarOku().satisFiyatlari || {}), 3000) }));
 // Oturumları çakışmayı önlemek için ayrı bir veritabanında (sessions.db) saklıyoruz
+if (!process.env.SESSION_SECRET) console.log('[güvenlik] UYARI: SESSION_SECRET ortam değişkeni tanımlı değil! Render > Environment bölümüne uzun rastgele bir değer ekleyin.');
 app.use(session({
     store: new SQLiteStore({
         db: 'sessions.db',
@@ -216,7 +233,7 @@ app.use(session({
     secret: process.env.SESSION_SECRET || 'cok-gizli-bir-anahtar-2026',
     resave: false,
     saveUninitialized: false,
-    cookie: { maxAge: 1000 * 60 * 60 * 24 * 7, sameSite: 'none', secure: true }
+    cookie: { maxAge: 1000 * 60 * 60 * 24 * 7, sameSite: (process.env.COOKIE_SAMESITE === 'lax' ? 'lax' : 'none'), secure: true }
 }));
 
 db.prepare(`CREATE TABLE IF NOT EXISTS kullanicilar (
@@ -1483,6 +1500,24 @@ function adUygunMu(ad) {
     if (tek) birlesik.push(tek);
     return !birlesik.some(k => { const t = filtreTekle(k); return FILTRE_TAM_KELIME.includes(t) || FILTRE_ALT_DIZGE.some(x => t.includes(x)); });
 }
+// --- 🔐 ŞİFRE KURALI ---
+// Yeni üyelik ve şifre yenilemede uygulanır. Mevcut üyelerin eski şifreleri çalışmaya devam eder.
+const SIFRE_YASAKLI = new Set(['12345678', '123456789', '1234567890', '87654321', '11111111', '00000000', '12341234', '123123123', '12121212',
+    'password', 'password1', 'password123', 'qwertyui', 'qwerty123', 'qwertyuiop', '1q2w3e4r', 'abcd1234', 'abcdefgh', 'asdfghjk', 'zxcvbnm1',
+    'iloveyou', 'admin123', 'welcome1', 'sifre123', 'sifre1234', 'sifresifre', 'parola123', 'ecarix123', 'ecarix1234', 'oyunoyun', 'istanbul34', 'ankara0606']);
+function sifreKuralKontrol(sifre, email) {
+    const s = String(sifre === undefined || sifre === null ? '' : sifre);
+    if (s.length < 8) return 'Şifre en az 8 karakter olmalıdır.';
+    if (s.length > 128) return 'Şifre en fazla 128 karakter olabilir.';
+    if (/^(.)\1+$/.test(s)) return 'Şifre tek bir karakterden oluşamaz.';
+    // Türkçe yerel ayarla küçültmek 'I' harfini 'ı' yapar ve yasak listesinden kaçırır; bu yüzden sade küçültme + ı->i dönüşümü
+    const k = s.toLowerCase().replace(/\u0307/g, '').replace(/ı/g, 'i');
+    if (SIFRE_YASAKLI.has(k)) return 'Bu şifre çok yaygın ve kolay tahmin edilir. Lütfen daha özgün bir şifre seçin.';
+    const e = String(email || '').trim().toLowerCase();
+    if (e && (k === e || k === e.split('@')[0])) return 'Şifreniz e-posta adresinizle aynı olamaz.';
+    return null;
+}
+
 function konumTemizle(k) { return String(k || '').replace(/[^\p{L}\p{N} ().\-]/gu, '').trim().slice(0, 40) || null; }
 function resimNoTemizle(n) { const x = Number(n); return Number.isFinite(x) ? Math.abs(Math.floor(x)) % 10 : null; }
 function ilanTipiGecerliMi(tip, fiyatlar) {
@@ -1536,7 +1571,7 @@ function bayatBayraklariTemizle() {
         if (duzeltilen || ilanDuzeltilen) console.log(`[düzeltme] ${duzeltilen} takılı "işlemde" işareti temizlendi, ${ilanDuzeltilen} hayalet ilan durumu "sahip"e çevrildi.`);
     } catch (e) { console.error('Bayrak temizliği:', e.message); }
 }
-setTimeout(() => { ilanlariTemizle(); bayatBayraklariTemizle(); }, 5000);
+setTimeout(() => { ilanlariTemizle(); bayatBayraklariTemizle(); duzSifreSayisiniYaz(); }, 5000);
 
 // --- 🏆 ZENGİNLER LİSTESİ (sunucuda hesaplanır, önbelleğe alınır) ---
 // Eskiden her oyuncu 12 saniyede bir TÜM üyelerin portföyünü indiriyordu (1000 üyede istek başına 5 MB).
@@ -2005,6 +2040,10 @@ app.post('/api/kayit', dogrulamaLimiti, (req, res) => {
         return res.status(400).json({ basari: false, mesaj: 'Lütfen küfür veya uygunsuz kelime içermeyen bir şirket ismi seçin.' });
     }
 
+    // 🔐 Şifre kuralı: kod e-postası gönderilmeden ve doğrulama hakkı harcanmadan önce kontrol edilir
+    const sifreHatasi = sifreKuralKontrol(sifre, email);
+    if (sifreHatasi) return res.status(400).json({ basari: false, mesaj: sifreHatasi });
+
     // 📧 E-posta doğrulama kodu sunucuda kontrol edilir (istemciye güvenilmez)
     const emailKucuk = String(email).trim().toLowerCase();
     if (String(kadi || '').trim().toLowerCase() !== emailKucuk) {
@@ -2058,6 +2097,9 @@ app.post('/api/sifre-sifirla', dogrulamaLimiti, (req, res) => {
     if (!email || !yeniSifre) {
         return res.json({ basarili: false, mesaj: "E-posta veya yeni şifre boş olamaz!" });
     }
+
+    const sifreHatasiS = sifreKuralKontrol(yeniSifre, email);
+    if (sifreHatasiS) return res.json({ basarili: false, mesaj: sifreHatasiS });
 
     // 🔒 Eski sürümde kod hiç kontrol edilmiyordu: artık sunucu e-postayla giden kodu doğrular
     const emailKucuk = String(email).trim().toLowerCase();
@@ -2219,8 +2261,13 @@ try {
 app.post('/api/giris', girisLimiti, (req, res) => {
  
     const { kadi, sifre } = req.body;
+    if (typeof kadi !== 'string' || typeof sifre !== 'string' || sifre.length > 256 || kadi.length > 200) {
+        return res.status(401).json({ basari: false, mesaj: 'E-posta veya şifre yanlış!' });
+    }
     try {
-       const row0 = db.prepare(`SELECT * FROM kullanicilar WHERE kadi = ?`).get(kadi);
+       const girisAdi = kadi.trim();
+       // E-posta büyük/küçük harften bağımsız aranır (iPhone'un ilk harfi büyütmesi giriş engellemesin); birebir eşleşen varsa o öncelikli
+       const row0 = db.prepare(`SELECT * FROM kullanicilar WHERE LOWER(TRIM(kadi)) = LOWER(?) ORDER BY (kadi = ?) DESC, id ASC LIMIT 1`).get(girisAdi, girisAdi);
        const row = (row0 && sifreDogruMu(sifre, row0.sifre)) ? row0 : null;
     if (row && !String(row.sifre).startsWith('scrypt$')) {
     // Eski düz metin şifreyi ilk girişte hash'e yükselt
@@ -2402,6 +2449,37 @@ app.get('/api/admin/yetim-krediler', adminZorunlu, (req, res) => {
         });
         res.json({ basari: true, uygulandi: uygula, etkilenenUye: sonuc.length, ayrinti: sonuc,
                    not: uygula ? 'Sahipsiz krediler silindi.' : 'Henüz hiçbir şey silinmedi. Silmek için adresin sonuna ?uygula=1 ekleyin.' });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+
+// 🔐 ADMIN: Eski düz metin şifreli hesaplar. Varsayılan SADECE listeler (şifreleri göstermez).
+// ?uygula=1 eklenirse yönetici HARİÇ bu hesapların şifresi geçersiz kılınır; üyeler "Şifremi unuttum" ile yeni şifre alır.
+function duzSifreliHesaplar() {
+    return db.prepare(`SELECT id, adsoyad, email, kadi, sifre FROM kullanicilar`).all().filter(r => !String(r.sifre || '').startsWith('scrypt$'));
+}
+function duzSifreSayisiniYaz() {
+    try {
+        const n = duzSifreliHesaplar().length;
+        if (n > 0) console.log(`[güvenlik] ${n} hesapta eski düz metin şifre var (üye giriş yapınca otomatik şifrelenir). Liste için: /api/admin/duz-sifreler`);
+    } catch (e) {}
+}
+app.get('/api/admin/duz-sifreler', adminZorunlu, (req, res) => {
+    try {
+        const uygula = req.query.uygula === '1';
+        const liste = duzSifreliHesaplar().map(r => ({
+            id: r.id, uye: r.adsoyad, email: r.email,
+            yonetici: String(r.kadi || r.email || '').trim().toLowerCase() === String(ADMIN_EMAIL).trim().toLowerCase()
+        }));
+        let gecersiz = 0;
+        if (uygula) {
+            liste.filter(x => !x.yonetici).forEach(x => {
+                db.prepare(`UPDATE kullanicilar SET sifre = ? WHERE id = ?`).run(sifreHashle(crypto.randomBytes(24).toString('hex')), x.id);
+                gecersiz++;
+            });
+        }
+        res.json({ basari: true, uygulandi: uygula, duzSifreliHesap: liste.length, sifresiGecersizKilinan: gecersiz, hesaplar: liste,
+            not: uygula ? 'Yönetici hariç hesapların eski şifresi geçersiz kılındı; üyeler "Şifremi unuttum" ile yeni şifre alabilir.'
+                        : 'Henüz hiçbir şey değişmedi. Yönetici hesabı giriş yaptığında otomatik şifrelenir. Diğerleri için ?uygula=1 ekleyin.' });
     } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
 });
 
