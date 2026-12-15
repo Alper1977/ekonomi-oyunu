@@ -2062,7 +2062,7 @@ app.post('/api/kayit', dogrulamaLimiti, (req, res) => {
          : 'Bu ad soyad (şirket ismi) daha önce alınmış! Lütfen başka bir tane seçin.' });
      }
 
-        const BASLANGIC_NAKIT = 0;
+        const BASLANGIC_NAKIT = 5000000;
         const varsayilanPortfoy = {
             nakit: BASLANGIC_NAKIT,
             para: BASLANGIC_NAKIT,
