@@ -167,11 +167,42 @@ const SAYFA_BASI = '<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><
 const SAYFA_SONU = '</body></html>';
 
 app.get('/gizlilik-politikasi', (req, res) => {
-  res.send(SAYFA_BASI + '<h1>Ecarix Gizlilik Politikası ve KVKK Aydınlatma Metni</h1><h2>1. Veri Sorumlusu</h2><p>Alper Halit Doğan (Ecarix), Ankara. İletişim: alpdo77@hotmail.com</p><h2>2. İşlenen Veriler</h2><p>Şirket adı (ad-soyad), e-posta adresi, şifre (şifrelenmiş olarak saklanır), oyun içi işlem ve portföy verileri, oturum kayıtları ve bildirim gönderimi için cihaz bildirim kimliği (Android cihazlarda Google Firebase Cloud Messaging, iPhone cihazlarda Apple Push Notification service). E-posta adresiniz, üyelik ve şifre sıfırlama doğrulama kodlarını göndermek için de kullanılır.</p><h2>3. Amaç</h2><p>Hesap oluşturma, kimlik doğrulama, oyunun sunulması, hesap güvenliği, bildirimlerin iletilmesi ve taleplerin yanıtlanması.</p><h2>4. Sanal Varlıklar</h2><p>Oyundaki tüm para ve varlıklar sanaldır, gerçek karşılığı yoktur, nakde çevrilemez.</p><h2>5. Aktarım</h2><p>Veriler yasal zorunluluk dışında üçüncü kişilerle paylaşılmaz. Sunucu barındırma, e-posta gönderimi ve bildirim servisleri (Google, Apple) yalnızca hizmetin sunulması için gerekli veriyi işler. Reklam veya takip amaçlı veri paylaşımı yapılmaz.</p><h2>6. Saklama ve Silme</h2><p>Veriler hesap açık olduğu sürece saklanır. Hesabınızı uygulama içinden silebilirsiniz; ayrıntılar için: <a href="/hesap-silme">/hesap-silme</a></p><h2>7. Haklarınız (KVKK m.11)</h2><p>Verilerinizin işlenip işlenmediğini öğrenme, düzeltme, silme ve itiraz haklarına sahipsiniz. Başvuru: alpdo77@hotmail.com (en geç 30 gün içinde yanıtlanır).</p><h2>8. Yaş</h2><p>Uygulama 18 yaş ve üzeri kullanıcılar içindir.</p>' + SAYFA_SONU);
+  res.send(SAYFA_BASI + '<h1>Ecarix Gizlilik Politikası ve KVKK Aydınlatma Metni</h1><h2>1. Veri Sorumlusu</h2><p>Alper Halit Doğan (Ecarix), Ankara. İletişim: alpdo77@hotmail.com</p><h2>2. İşlenen Veriler</h2><p>Şirket adı (ad-soyad), e-posta adresi, şifre (şifrelenmiş olarak saklanır), oyun içi işlem ve portföy verileri, oturum kayıtları ve bildirim gönderimi için cihaz bildirim kimliği (Android cihazlarda Google Firebase Cloud Messaging, iPhone cihazlarda Apple Push Notification service). E-posta adresiniz, üyelik ve şifre sıfırlama doğrulama kodlarını göndermek için de kullanılır. Uygulamada reklam gösterildiği için cihazınızın reklam kimliği ve genel cihaz bilgileri Google AdMob tarafından işlenir.</p><h2>3. Amaç</h2><p>Hesap oluşturma, kimlik doğrulama, oyunun sunulması, hesap güvenliği, bildirimlerin iletilmesi ve taleplerin yanıtlanması.</p><h2>4. Sanal Varlıklar</h2><p>Oyundaki tüm para ve varlıklar sanaldır, gerçek karşılığı yoktur, nakde çevrilemez.</p><h2>5. Aktarım</h2><p>Veriler yasal zorunluluk dışında üçüncü kişilerle paylaşılmaz. Sunucu barındırma, e-posta gönderimi ve bildirim servisleri (Google, Apple) yalnızca hizmetin sunulması için gerekli veriyi işler. Uygulamada Google AdMob ile reklam gösterilir; reklam kimliği ve cihaz bilgileri bu amaçla Google ile paylaşılır. iPhone’da reklam için izleme izninizi (App Tracking Transparency), Avrupa Birliği ve Birleşik Krallık’ta ise onay formunu (Google UMP) sizden isteriz; izin vermezseniz kişiselleştirilmemiş reklam gösterilir veya reklam gösterilmez. Google’ın verileri nasıl kullandığı için: <a href="https://policies.google.com/technologies/partner-sites">policies.google.com/technologies/partner-sites</a></p><h2>6. Saklama ve Silme</h2><p>Veriler hesap açık olduğu sürece saklanır. Hesabınızı uygulama içinden silebilirsiniz; ayrıntılar için: <a href="/hesap-silme">/hesap-silme</a></p><h2>7. Haklarınız (KVKK m.11)</h2><p>Verilerinizin işlenip işlenmediğini öğrenme, düzeltme, silme ve itiraz haklarına sahipsiniz. Başvuru: alpdo77@hotmail.com (en geç 30 gün içinde yanıtlanır).</p><h2>8. Yaş</h2><p>Uygulama 18 yaş ve üzeri kullanıcılar içindir.</p>' + SAYFA_SONU);
 });
 
 app.get('/hesap-silme', (req, res) => {
   res.send(SAYFA_BASI + '<h1>Ecarix Hesap ve Veri Silme</h1><p><b>Uygulama içinden:</b> Ana ekranın sağ üstündeki kişi simgesine (👤) dokunun, <b>Hesabı Sil</b> düğmesini seçin ve şifrenizi girerek onaylayın. Hesabınız ve tüm verileriniz (şirket adı, e-posta, portföy, ilanlar, bildirimler, giriş kayıtları) anında kalıcı olarak silinir.</p><p>Uygulamaya erişemiyorsanız, kayıtlı e-posta adresinizden <b>alpdo77@hotmail.com</b> adresine "Hesap Silme Talebi" konulu bir e-posta gönderin. Talebiniz en geç 30 gün içinde işleme alınır.</p><p>Silme sonrası geri alma mümkün değildir. <a href="/gizlilik-politikasi">Gizlilik Politikası</a></p>' + SAYFA_SONU);
+});
+
+// --- 📢 REKLAM AYARI (Google AdMob) ---
+// Render ortam değişkenleri (hepsi isteğe bağlı):
+//   ADMOB_ANDROID_BANNER / ADMOB_IOS_BANNER : gerçek banner reklam birimi kimlikleri (ca-app-pub-...../.....)
+//   ADMOB_ANDROID_ODULLU / ADMOB_IOS_ODULLU : gerçek ÖDÜLLÜ reklam birimi kimlikleri
+//   ADMOB_TEST=1        : Google'ın örnek TEST reklamları (sadece deneme için, yayında kapalı olmalı)
+//   REKLAM_KAPALI=1     : reklamları anında kapatır
+//   REKLAM_OFSET_ANDROID / REKLAM_OFSET_IOS : reklamın yukarı/aşağı kayma ince ayarı (piksel, eksi olabilir)
+//   ADMOB_PUB_ID        : yayıncı kimliği (pub-....); /app-ads.txt için
+const ADMOB_TEST_BIRIMLERI = {
+    android: { banner: 'ca-app-pub-3940256099942544/6300978111', odullu: 'ca-app-pub-3940256099942544/5224354917' },
+    ios: { banner: 'ca-app-pub-3940256099942544/2934735716', odullu: 'ca-app-pub-3940256099942544/1712485313' }
+};
+function reklamAyariniAl() {
+    if (process.env.REKLAM_KAPALI === '1') return { aktif: false };
+    const gecerli = v => /^ca-app-pub-\d{10,20}\/\d{5,20}$/.test(String(v || '').trim());
+    const test = process.env.ADMOB_TEST === '1';
+    const al = (ortam, platform, tip) => test ? ADMOB_TEST_BIRIMLERI[platform][tip] : (gecerli(process.env[ortam]) ? String(process.env[ortam]).trim() : null);
+    const android = { banner: al('ADMOB_ANDROID_BANNER', 'android', 'banner'), odullu: al('ADMOB_ANDROID_ODULLU', 'android', 'odullu') };
+    const ios = { banner: al('ADMOB_IOS_BANNER', 'ios', 'banner'), odullu: al('ADMOB_IOS_ODULLU', 'ios', 'odullu') };
+    const sayi = v => { const n = Number(v); return Number.isFinite(n) ? Math.max(-300, Math.min(300, Math.round(n))) : 0; };
+    return { aktif: !!(android.banner || android.odullu || ios.banner || ios.odullu), test, android, ios,
+             ofsetAndroid: sayi(process.env.REKLAM_OFSET_ANDROID), ofsetIos: sayi(process.env.REKLAM_OFSET_IOS) };
+}
+app.get('/api/reklam-ayar', (req, res) => res.json(reklamAyariniAl()));
+// AdMob'un "uygulamanın yayıncısı doğrulansın" istediği dosya (Google'ın sabit sertifika kimliğiyle)
+app.get('/app-ads.txt', (req, res) => {
+    const pub = String(process.env.ADMOB_PUB_ID || '').trim();
+    if (!/^pub-\d{10,20}$/.test(pub)) return res.status(404).type('text/plain').send('Not found');
+    res.type('text/plain').send(`google.com, ${pub}, DIRECT, f08c47fec0942fa0\n`);
 });
 
 app.get('/destek', (req, res) => {
@@ -902,6 +933,8 @@ db.prepare(`CREATE TABLE IF NOT EXISTS bildirim_gecmisi (
     okundu INTEGER DEFAULT 0
 )`).run();
 db.prepare(`CREATE INDEX IF NOT EXISTS idx_bgecmis_kullanici ON bildirim_gecmisi(kullanici_id)`).run();
+try { db.prepare(`ALTER TABLE bildirim_gecmisi ADD COLUMN dis_id TEXT`).run(); } catch (e) { /* sütun zaten var */ }
+db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS idx_bgecmis_dis ON bildirim_gecmisi(kullanici_id, dis_id) WHERE dis_id IS NOT NULL`).run();
 
 let _fcm = null;
 let _sonKuyrukCalisma = 0;
@@ -1235,6 +1268,33 @@ app.post('/api/bildirim-oku', (req, res) => {
         db.prepare(`UPDATE bildirim_gecmisi SET okundu = 1 WHERE kullanici_id = ?`).run(req.session.kullanici.id);
         apnsRozetiGuncelle(req.session.kullanici.id, 0);
         res.json({ basari: true });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+
+// Firebase konsolundan atılan bildirimler sunucumuzdan geçmez; telefon bunları yakalayıp buraya gönderir ve zile eklenir.
+// Kendi bildirimlerimiz zaten zilde olduğu için istemci onları göndermez. Tekrarlar kimlikle (dis_id) engellenir.
+app.post('/api/bildirim-yakala', (req, res) => {
+    if (!req.session || !req.session.kullanici) return res.status(401).json({ basari: false });
+    const liste = req.body && req.body.bildirimler;
+    if (!Array.isArray(liste)) return res.status(400).json({ basari: false, mesaj: 'Geçersiz veri.' });
+    try {
+        const uid = req.session.kullanici.id, simdi = Date.now();
+        const temiz = (v, n) => String(v === undefined || v === null ? '' : v).replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+        let eklenen = 0;
+        let saatlik = db.prepare(`SELECT COUNT(*) AS n FROM bildirim_gecmisi WHERE kullanici_id = ? AND tur = 'duyuru' AND zaman > ?`).get(uid, simdi - 3600 * 1000).n;
+        for (const b of liste.slice(0, 20)) {
+            if (saatlik >= 40) break;   // kötüye kullanımı sınırla
+            const baslik = temiz(b && b.baslik, 120), govde = temiz(b && b.govde, 500);
+            if (!baslik && !govde) continue;
+            const disId = b && b.disId ? temiz(b.disId, 120) : null;
+            // Güvenilir mesaj kimliği (m:...) yoksa, aynı içerik son 3 dakikada zaten kaydedilmişse tekrar sayılır
+            if (!disId || !/^m:/.test(disId)) {
+                if (db.prepare(`SELECT 1 FROM bildirim_gecmisi WHERE kullanici_id = ? AND baslik = ? AND govde = ? AND zaman > ?`).get(uid, baslik, govde, simdi - 3 * 60 * 1000)) continue;
+            }
+            const r = db.prepare(`INSERT OR IGNORE INTO bildirim_gecmisi (kullanici_id, tur, baslik, govde, zaman, okundu, dis_id) VALUES (?, 'duyuru', ?, ?, ?, 0, ?)`).run(uid, baslik, govde, simdi, disId);
+            if (r.changes > 0) { eklenen++; saatlik++; }
+        }
+        res.json({ basari: true, eklenen });
     } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
 });
 
@@ -2062,7 +2122,7 @@ app.post('/api/kayit', dogrulamaLimiti, (req, res) => {
          : 'Bu ad soyad (şirket ismi) daha önce alınmış! Lütfen başka bir tane seçin.' });
      }
 
-        const BASLANGIC_NAKIT = 5000000;
+        const BASLANGIC_NAKIT = 0;
         const varsayilanPortfoy = {
             nakit: BASLANGIC_NAKIT,
             para: BASLANGIC_NAKIT,
@@ -2225,6 +2285,7 @@ app.post('/api/hesabi-sil', (req, res) => {
             db.prepare(`DELETE FROM push_kuyrugu WHERE kullanici_id = ?`).run(userId);
             db.prepare(`DELETE FROM bildirim_gecmisi WHERE kullanici_id = ?`).run(userId);
             db.prepare(`DELETE FROM bildirimler WHERE kullanici_id = ?`).run(userId);
+            db.prepare(`DELETE FROM odullu_reklam_kayit WHERE kullanici_id = ?`).run(userId);
             db.prepare(`DELETE FROM kullanicilar WHERE id = ?`).run(userId);
         })();
 
@@ -2426,6 +2487,186 @@ if (mevcutRow && mevcutRow.portfoy) {
         return res.status(500).json({ basari: false, mesaj: err.message });
     }
 });
+// --- 🎁 ÖDÜLLÜ REKLAM (izle, kazan) ---
+// Her sayfada (Varlıklar, Yatırım, İlanlar) günde 3 zaman aralığında 1'er ödül. Ayarlar yönetici panelinden değiştirilir.
+// ÖDÜLÜ YATIRAN: AdMob'un sunucumuza yaptığı imzalı onay çağrısı (SSV). Telefondaki "izledim" bilgisine güvenilmez.
+db.prepare(`CREATE TABLE IF NOT EXISTS odullu_reklam_ayar (id INTEGER PRIMARY KEY CHECK (id = 1), ayar TEXT)`).run();
+db.prepare(`CREATE TABLE IF NOT EXISTS odullu_reklam_kayit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kullanici_id INTEGER, sayfa TEXT, gun TEXT, pencere INTEGER, tur TEXT, miktar REAL,
+    islem_id TEXT UNIQUE, kaynak TEXT, zaman INTEGER,
+    UNIQUE (kullanici_id, sayfa, gun, pencere)
+)`).run();
+
+const ODULLU_SAYFALAR = ['varlik', 'yatirim', 'ilan'];
+const ODULLU_TURLER = { dolar: 'Ecarcoin', euro: 'Ecarium', altin: 'EcarAu' };
+const ODULLU_VARSAYILAN = {
+    aktif: true, bildirim: true,
+    sayfalar: { varlik: { tur: 'dolar', miktar: 1000 }, yatirim: { tur: 'euro', miktar: 1000 }, ilan: { tur: 'altin', miktar: 10 } },
+    pencereler: [{ bas: 660, bit: 840 }, { bas: 900, bit: 1080 }, { bas: 1140, bit: 1320 }]   // dakika: 11:00-14:00, 15:00-18:00, 19:00-22:00
+};
+const dkYaz = dk => String(Math.floor(dk / 60)).padStart(2, '0') + ':' + String(dk % 60).padStart(2, '0');
+const istanbulDakikaToplam = d => istanbulSaat(d) * 60 + istanbulDakika(d);
+
+function odulluAyariDogrula(g) {
+    if (!g || typeof g !== 'object') return { hata: 'Ayar verisi boş.' };
+    const a = { aktif: g.aktif !== false, bildirim: g.bildirim !== false, sayfalar: {}, pencereler: [] };
+    const adlar = { varlik: 'Varlıklar', yatirim: 'Yatırım', ilan: 'İlanlar' };
+    for (const s of ODULLU_SAYFALAR) {
+        const x = (g.sayfalar || {})[s] || {};
+        if (!ODULLU_TURLER[x.tur]) return { hata: `${adlar[s]}: ödül türü geçersiz.` };
+        const m = Number(x.miktar), ust = x.tur === 'altin' ? 100000 : 100000000;
+        if (!Number.isFinite(m) || m <= 0 || m > ust) return { hata: `${adlar[s]}: ödül miktarı 0'dan büyük ve en fazla ${ust.toLocaleString('tr-TR')} olmalı.` };
+        a.sayfalar[s] = { tur: x.tur, miktar: m };
+    }
+    const p = Array.isArray(g.pencereler) ? g.pencereler : [];
+    if (p.length !== 3) return { hata: 'Tam 3 zaman aralığı gerekli.' };
+    for (let i = 0; i < 3; i++) {
+        const bas = Number(p[i] && p[i].bas), bit = Number(p[i] && p[i].bit);
+        if (!Number.isInteger(bas) || !Number.isInteger(bit) || bas < 0 || bit > 1440 || bas >= bit) return { hata: `${i + 1}. aralık geçersiz: başlangıç bitişten önce olmalı (00:00 - 24:00).` };
+        if (i > 0 && bas < a.pencereler[i - 1].bit) return { hata: `${i + 1}. aralık, önceki aralıkla çakışıyor ya da sıra dışı.` };
+        a.pencereler.push({ bas, bit });
+    }
+    return { ayar: a };
+}
+function odulluAyariOku() {
+    try {
+        const r = db.prepare(`SELECT ayar FROM odullu_reklam_ayar WHERE id = 1`).get();
+        if (r && r.ayar) { const s = odulluAyariDogrula(JSON.parse(r.ayar)); if (s.ayar) return s.ayar; }
+    } catch (e) {}
+    return JSON.parse(JSON.stringify(ODULLU_VARSAYILAN));
+}
+function odulluPencereIndeksi(ayar, dk) { return ayar.pencereler.findIndex(p => dk >= p.bas && dk < p.bit); }
+
+// Ödülü hesaba yatırır. Her kullanıcı, her sayfada, her günün her aralığında yalnızca 1 kez ödül alır.
+function odulVer(uid, sayfa, zamanMs, islemId, kaynak) {
+    const ayar = odulluAyariOku();
+    if (!ayar.aktif) return { ok: false, mesaj: 'Ödüllü reklam şu an kapalı.' };
+    if (!ODULLU_SAYFALAR.includes(sayfa)) return { ok: false, mesaj: 'Geçersiz sayfa.' };
+    const z = new Date(zamanMs);
+    const pencere = odulluPencereIndeksi(ayar, istanbulDakikaToplam(z));
+    if (pencere < 0) return { ok: false, mesaj: 'Ödül zaman aralığının dışında.' };
+    const gun = istanbulGun(z), o = ayar.sayfalar[sayfa];
+    return db.transaction(() => {
+        if (db.prepare(`SELECT 1 FROM odullu_reklam_kayit WHERE islem_id = ?`).get(String(islemId))) return { ok: false, tekrar: true, mesaj: 'Bu işlem zaten işlendi.' };
+        if (db.prepare(`SELECT 1 FROM odullu_reklam_kayit WHERE kullanici_id = ? AND sayfa = ? AND gun = ? AND pencere = ?`).get(uid, sayfa, gun, pencere)) return { ok: false, tekrar: true, mesaj: 'Bu aralığın ödülü zaten alındı.' };
+        const u = db.prepare(`SELECT id, portfoy, son_guncelleme FROM kullanicilar WHERE id = ?`).get(uid);
+        if (!u) return { ok: false, mesaj: 'Kullanıcı bulunamadı.' };
+        let p = {}; try { p = JSON.parse(u.portfoy || '{}'); } catch (e) {}
+        p[o.tur] = (Number(p[o.tur]) || 0) + o.miktar;
+        // son_guncelleme 1 ms ileri: telefondaki eski portföy kaydı "bayat" sayılır ve ödülün üstüne yazamaz
+        db.prepare(`UPDATE kullanicilar SET portfoy = ?, son_guncelleme = COALESCE(son_guncelleme, ?) + 1 WHERE id = ?`).run(JSON.stringify(p), Date.now(), uid);
+        db.prepare(`INSERT INTO odullu_reklam_kayit (kullanici_id, sayfa, gun, pencere, tur, miktar, islem_id, kaynak, zaman) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(uid, sayfa, gun, pencere, o.tur, o.miktar, String(islemId), kaynak, Date.now());
+        db.prepare(`INSERT INTO bildirim_gecmisi (kullanici_id, tur, baslik, govde, zaman, okundu) VALUES (?, 'odul', ?, ?, ?, 1)`)
+            .run(uid, 'Reklam ödülü yattı 🎁', `${o.miktar.toLocaleString('tr-TR')}${o.tur === 'altin' ? ' gr' : ''} ${ODULLU_TURLER[o.tur]} hesabınıza eklendi.`, Date.now());
+        return { ok: true, tur: o.tur, miktar: o.miktar, pencere, sayfa };
+    })();
+}
+
+app.get('/api/reklam/durum', (req, res) => {
+    if (!req.session || !req.session.kullanici) return res.status(401).json({ basari: false });
+    try {
+        const uid = req.session.kullanici.id, ayar = odulluAyariOku(), simdi = new Date();
+        const dk = istanbulDakikaToplam(simdi), gun = istanbulGun(simdi);
+        const alinan = {}; ODULLU_SAYFALAR.forEach(s => { alinan[s] = [false, false, false]; });
+        db.prepare(`SELECT sayfa, pencere FROM odullu_reklam_kayit WHERE kullanici_id = ? AND gun = ?`).all(uid, gun)
+            .forEach(r => { if (alinan[r.sayfa]) alinan[r.sayfa][r.pencere] = true; });
+        const sonraki = ayar.pencereler.find(p => p.bas > dk) || ayar.pencereler[0];
+        const sayfalar = {}; ODULLU_SAYFALAR.forEach(s => { sayfalar[s] = { tur: ayar.sayfalar[s].tur, miktar: ayar.sayfalar[s].miktar, ad: ODULLU_TURLER[ayar.sayfalar[s].tur] }; });
+        res.json({ basari: true, kullaniciId: uid, aktif: ayar.aktif, aktifPencere: ayar.aktif ? odulluPencereIndeksi(ayar, dk) : -1,
+            pencereler: ayar.pencereler.map(p => ({ bas: dkYaz(p.bas), bit: dkYaz(p.bit) })), siradaki: dkYaz(sonraki.bas), alinan, sayfalar });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+
+// SADECE test modunda (ADMOB_TEST=1): Google test reklamları imzalı onay göndermez, bu yüzden telefonun bildirimi kabul edilir.
+app.post('/api/reklam/odul-al', (req, res) => {
+    if (!req.session || !req.session.kullanici) return res.status(401).json({ basari: false });
+    if (process.env.ADMOB_TEST !== '1') return res.status(403).json({ basari: false, mesaj: 'Bu uç yalnızca test modunda açıktır.' });
+    const uid = req.session.kullanici.id;
+    const r = odulVer(uid, String((req.body && req.body.sayfa) || ''), Date.now(), `test-${uid}-${Date.now()}-${Math.random()}`, 'test');
+    res.json({ basari: r.ok, ...r });
+});
+
+// --- AdMob sunucu doğrulaması (SSV): Google'ın imzasını kontrol eder, ödülü yatırır ---
+let _admobAnahtarGetirici = async () => {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 8000);
+    try { const r = await fetch('https://www.gstatic.com/admob/reward/verifier-keys.json', { signal: ctrl.signal }); return (await r.json()).keys || []; }
+    finally { clearTimeout(t); }
+};
+let _admobAnahtarlar = { zaman: 0, liste: [] };
+async function admobAnahtarlariAl(zorla) {
+    if (!zorla && _admobAnahtarlar.liste.length && Date.now() - _admobAnahtarlar.zaman < 12 * 3600 * 1000) return _admobAnahtarlar.liste;
+    try { const l = await _admobAnahtarGetirici(); if (l.length) _admobAnahtarlar = { zaman: Date.now(), liste: l }; } catch (e) { console.error('[reklam] Google anahtarları alınamadı:', e.message); }
+    return _admobAnahtarlar.liste;
+}
+function ssvImzaDogru(hamSorgu, anahtarlar) {
+    const i = hamSorgu.indexOf('&signature=');
+    if (i < 0) return false;
+    const kalan = new URLSearchParams(hamSorgu.slice(i + 1));
+    const imza = kalan.get('signature'), keyId = kalan.get('key_id');
+    const anahtar = anahtarlar.find(k => String(k.keyId) === String(keyId));
+    if (!imza || !anahtar) return false;
+    try { return crypto.verify('sha256', Buffer.from(hamSorgu.slice(0, i)), anahtar.pem, Buffer.from(imza, 'base64url')); } catch (e) { return false; }
+}
+app.get('/api/reklam/ssv', async (req, res) => {
+    try {
+        const ham = String(req.originalUrl.split('?')[1] || '');
+        let anahtarlar = await admobAnahtarlariAl(false);
+        let dogru = ssvImzaDogru(ham, anahtarlar);
+        if (!dogru) { anahtarlar = await admobAnahtarlariAl(true); dogru = ssvImzaDogru(ham, anahtarlar); }   // Google yeni anahtar yayınlamış olabilir
+        if (!dogru) { console.error('[reklam] SSV imzası geçersiz.'); return res.status(400).send('imza gecersiz'); }
+        const q = new URLSearchParams(ham);
+        const uid = Number(q.get('user_id')), zaman = Number(q.get('timestamp')), islem = q.get('transaction_id');
+        let ozel = {}; try { ozel = JSON.parse(q.get('custom_data') || '{}'); } catch (e) {}
+        if (!uid || !ozel.sayfa || !islem) return res.status(200).send('ok');   // AdMob panelindeki "URL'yi doğrula" denemesi gibi
+        if (!Number.isFinite(zaman) || Date.now() - zaman > 3 * 3600 * 1000 || zaman - Date.now() > 5 * 60 * 1000) { console.error('[reklam] SSV zaman damgası kabul edilmedi.'); return res.status(200).send('eski'); }
+        const r = odulVer(uid, String(ozel.sayfa), zaman, islem, 'ssv');
+        console.log(`[reklam] SSV: kullanıcı ${uid} ${ozel.sayfa} -> ${r.ok ? 'ödül yattı' : r.mesaj}`);
+        res.status(200).send('ok');
+    } catch (e) { console.error('[reklam] SSV hatası:', e.message); res.status(500).send('hata'); }
+});
+
+// --- Yönetici: ödüllü reklam ayarları ---
+app.get('/api/admin/odullu-reklam', adminZorunlu, (req, res) => {
+    try {
+        const bugun = istanbulGun(new Date());
+        const sayim = db.prepare(`SELECT sayfa, COUNT(*) AS n FROM odullu_reklam_kayit WHERE gun = ? GROUP BY sayfa`).all(bugun);
+        res.json({ basari: true, ayar: odulluAyariOku(), turler: ODULLU_TURLER, bugunVerilen: Object.fromEntries(sayim.map(r => [r.sayfa, r.n])) });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+app.post('/api/admin/odullu-reklam', adminZorunlu, (req, res) => {
+    const s = odulluAyariDogrula(req.body && req.body.ayar);
+    if (s.hata) return res.status(400).json({ basari: false, mesaj: s.hata });
+    try {
+        db.prepare(`INSERT OR REPLACE INTO odullu_reklam_ayar (id, ayar) VALUES (1, ?)`).run(JSON.stringify(s.ayar));
+        res.json({ basari: true, ayar: s.ayar });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+
+// Aralık başlayınca üyelere bildirim (aralığın ilk 10 dakikası içinde, gün/aralık başına bir kez; hepsini almış olanlara gönderilmez)
+function odulluBildirimleriniKuyrugaAl(simdi) {
+    const ayar = odulluAyariOku();
+    if (!ayar.aktif || !ayar.bildirim) return;
+    simdi = simdi || new Date();
+    const dk = istanbulDakikaToplam(simdi), gun = istanbulGun(simdi);
+    ayar.pencereler.forEach((pc, i) => {
+        if (dk < pc.bas || dk >= Math.min(pc.bas + 10, pc.bit)) return;
+        const r = db.prepare(`INSERT OR IGNORE INTO push_isaret (anahtar, zaman) VALUES (?, ?)`).run(`odullu-${gun}-${i}-${pc.bas}`, Date.now());
+        if (r.changes === 0) return;
+        const alanlar = new Map();
+        db.prepare(`SELECT kullanici_id, COUNT(*) AS n FROM odullu_reklam_kayit WHERE gun = ? AND pencere = ? GROUP BY kullanici_id`).all(gun, i).forEach(x => alanlar.set(x.kullanici_id, x.n));
+        const uyeler = db.prepare(`SELECT id FROM kullanicilar WHERE son_guncelleme > ?`).all(Date.now() - 14 * 24 * 60 * 60 * 1000);
+        let sayi = 0;
+        uyeler.forEach(u => {
+            if ((alanlar.get(u.id) || 0) >= ODULLU_SAYFALAR.length) return;
+            pushKuyrugaEkle(u.id, 'odullu', 'Ödüllü reklam zamanı 🎁', `Varlıklar, Yatırım ve İlanlar sayfalarındaki reklamı izleyip ödül kazanın! (${dkYaz(pc.bas)} - ${dkYaz(pc.bit)})`);
+            sayi++;
+        });
+        console.log(`[reklam] ödüllü reklam aralığı ${dkYaz(pc.bas)}: ${sayi} üyeye bildirim kuyruğa alındı`);
+    });
+}
+setInterval(() => { try { odulluBildirimleriniKuyrugaAl(); } catch (e) { console.error('[reklam] Ödüllü bildirim:', e.message); } }, 30000);
+
 // 🧹 ADMIN: Sahipsiz krediler = hiçbir varlığa bağlı olmayan (icra olmayan) krediler. Varsayılan SADECE listeler.
 // Silmek için adresin sonuna ?uygula=1 ekleyin.
 app.get('/api/admin/yetim-krediler', adminZorunlu, (req, res) => {
@@ -2525,6 +2766,7 @@ app.post('/api/admin/uye-sil', adminZorunlu, (req, res) => {
             db.prepare(`DELETE FROM push_kuyrugu WHERE kullanici_id = ?`).run(id);
             db.prepare(`DELETE FROM bildirim_gecmisi WHERE kullanici_id = ?`).run(id);
             db.prepare(`DELETE FROM bildirimler WHERE kullanici_id = ?`).run(id);
+            db.prepare(`DELETE FROM odullu_reklam_kayit WHERE kullanici_id = ?`).run(id);
             db.prepare(`DELETE FROM kullanicilar WHERE id = ?`).run(id);
         })();
 
