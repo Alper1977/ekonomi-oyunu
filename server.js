@@ -2611,10 +2611,15 @@ function ssvImzaDogru(hamSorgu, anahtarlar) {
 app.get('/api/reklam/ssv', async (req, res) => {
     try {
         const ham = String(req.originalUrl.split('?')[1] || '');
+        if (ham.indexOf('&signature=') < 0) return res.status(200).send('ok');   // imzasız yoklama (AdMob panelindeki "URL'yi doğrula"): ödül yok
         let anahtarlar = await admobAnahtarlariAl(false);
         let dogru = ssvImzaDogru(ham, anahtarlar);
         if (!dogru) { anahtarlar = await admobAnahtarlariAl(true); dogru = ssvImzaDogru(ham, anahtarlar); }   // Google yeni anahtar yayınlamış olabilir
-        if (!dogru) { console.error('[reklam] SSV imzası geçersiz.'); return res.status(400).send('imza gecersiz'); }
+        if (!dogru) {
+            if (!anahtarlar.length) { console.error('[reklam] SSV: Google anahtarları alınamadı, Google tekrar deneyecek.'); return res.status(500).send('anahtar yok'); }
+            console.error('[reklam] SSV imzası geçersiz (ödül verilmedi).');
+            return res.status(200).send('imza gecersiz');   // 200: AdMob doğrulaması geçsin; ama ÖDÜL VERİLMEZ
+        }
         const q = new URLSearchParams(ham);
         const uid = Number(q.get('user_id')), zaman = Number(q.get('timestamp')), islem = q.get('transaction_id');
         let ozel = {}; try { ozel = JSON.parse(q.get('custom_data') || '{}'); } catch (e) {}
@@ -2666,6 +2671,63 @@ function odulluBildirimleriniKuyrugaAl(simdi) {
     });
 }
 setInterval(() => { try { odulluBildirimleriniKuyrugaAl(); } catch (e) { console.error('[reklam] Ödüllü bildirim:', e.message); } }, 30000);
+
+// --- 🔧 FIREBASE CİHAZ TEŞHİSİ (iPhone'a Firebase konsolundan bildirim gitmiyorsa nedenini bulmak için) ---
+// Uygulama, Firebase'den aldığı cihaz kimliğini buraya bildirir. Yönetici /api/admin/fcm-test adresiyle o cihaza test bildirimi atar
+// ve Firebase'in verdiği hata kodunu görür.
+db.prepare(`CREATE TABLE IF NOT EXISTS fcm_cihazlari (token TEXT PRIMARY KEY, platform TEXT, surum TEXT, ilk_zaman INTEGER, son_zaman INTEGER)`).run();
+const _fcmKayitSayac = new Map();
+app.post('/api/fcm-kaydet', (req, res) => {
+    try {
+        const ip = String(req.ip || ''), saat = Math.floor(Date.now() / 3600000), anahtar = ip + ':' + saat;
+        const n = (_fcmKayitSayac.get(anahtar) || 0) + 1; _fcmKayitSayac.set(anahtar, n);
+        if (_fcmKayitSayac.size > 5000) _fcmKayitSayac.clear();
+        if (n > 30) return res.status(429).json({ basari: false });
+        const b = req.body || {};
+        const token = String(b.token || '').trim();
+        if (!/^[A-Za-z0-9_:.\-]{60,400}$/.test(token)) return res.status(400).json({ basari: false });
+        const platform = b.platform === 'ios' ? 'ios' : (b.platform === 'android' ? 'android' : 'diger');
+        const surum = String(b.surum || '').replace(/[^0-9A-Za-z._-]/g, '').slice(0, 20);
+        const simdi = Date.now();
+        db.prepare(`INSERT INTO fcm_cihazlari (token, platform, surum, ilk_zaman, son_zaman) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(token) DO UPDATE SET son_zaman = excluded.son_zaman, surum = excluded.surum, platform = excluded.platform`).run(token, platform, surum, simdi, simdi);
+        db.prepare(`DELETE FROM fcm_cihazlari WHERE token NOT IN (SELECT token FROM fcm_cihazlari ORDER BY son_zaman DESC LIMIT 200)`).run();
+        console.log(`[fcm] cihaz kimliği kaydedildi (${platform}, sürüm ${surum || '?'})`);
+        res.json({ basari: true });
+    } catch (e) { res.status(500).json({ basari: false }); }
+});
+app.get('/api/admin/fcm-cihazlar', adminZorunlu, (req, res) => {
+    try {
+        const liste = db.prepare(`SELECT token, platform, surum, ilk_zaman, son_zaman FROM fcm_cihazlari ORDER BY son_zaman DESC LIMIT 20`).all()
+            .map(r => ({ platform: r.platform, surum: r.surum, ilkKayit: new Date(r.ilk_zaman).toISOString(), sonKayit: new Date(r.son_zaman).toISOString(), token: r.token }));
+        res.json({ basari: true, sayi: liste.length, cihazlar: liste });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+function fcmHataYorumu(kod) {
+    return ({
+        'messaging/third-party-auth-error': "Apple, Firebase'e yüklenen APNs anahtarını kabul etmedi. Firebase > Proje ayarları > Cloud Messaging > Apple uygulaması bölümündeki APNs anahtarının Anahtar Kimliği (Key ID) ve Takım Kimliği (Team ID: U2B86KZ66J) doğru olmalı; anahtar dosyası (.p8) de aynı olmalı.",
+        'messaging/registration-token-not-registered': "Bu cihaz kimliği artık geçerli değil (uygulama silinip yeniden yüklenmiş olabilir). Uygulamayı açıp yeni kimliği bekleyin.",
+        'messaging/invalid-registration-token': 'Cihaz kimliği hatalı yazılmış.',
+        'messaging/invalid-argument': 'Cihaz kimliği ya da mesaj biçimi hatalı.',
+        'messaging/mismatched-credential': "Sunucudaki Firebase hizmet hesabı anahtarı (FIREBASE_SERVICE_ACCOUNT) başka bir Firebase projesine ait.",
+        'messaging/server-unavailable': 'Firebase şu an yanıt vermiyor, biraz sonra tekrar deneyin.'
+    })[kod] || null;
+}
+app.get('/api/admin/fcm-test', adminZorunlu, async (req, res) => {
+    try {
+        const m = fcmAl();
+        if (!m) return res.json({ basari: false, mesaj: 'Firebase gönderimi kapalı: FIREBASE_SERVICE_ACCOUNT tanımlı değil ya da geçersiz.' });
+        let token = String(req.query.token || '').trim();
+        if (!token) { const r = db.prepare(`SELECT token FROM fcm_cihazlari WHERE platform = 'ios' ORDER BY son_zaman DESC LIMIT 1`).get(); token = r ? r.token : ''; }
+        if (!token) return res.json({ basari: false, mesaj: "Kayıtlı iPhone cihaz kimliği yok. Yeni iPhone sürümünü kurup uygulamayı açın, sonra tekrar deneyin. (Liste: /api/admin/fcm-cihazlar)" });
+        try {
+            const id = await m.send({ token, notification: { title: 'Firebase testi ✅', body: 'Bu bildirim sunucudan Firebase üzerinden geldi.' }, data: { tur: 'test' }, apns: { payload: { aps: { sound: 'default' } } } });
+            res.json({ basari: true, mesajId: id, not: 'Firebase mesajı kabul etti. Telefonda bildirim görünmüyorsa sorun telefon tarafında (bildirim izni, Odak/Rahatsız Etme modu, eski sürüm).' });
+        } catch (e) {
+            res.json({ basari: false, kod: e.code || null, mesaj: e.message, yorum: fcmHataYorumu(e.code) });
+        }
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
 
 // 🧹 ADMIN: Sahipsiz krediler = hiçbir varlığa bağlı olmayan (icra olmayan) krediler. Varsayılan SADECE listeler.
 // Silmek için adresin sonuna ?uygula=1 ekleyin.
