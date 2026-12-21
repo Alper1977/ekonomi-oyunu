@@ -2608,7 +2608,7 @@ function ssvImzaDogru(hamSorgu, anahtarlar) {
     if (!imza || !anahtar) return false;
     try { return crypto.verify('sha256', Buffer.from(hamSorgu.slice(0, i)), anahtar.pem, Buffer.from(imza, 'base64url')); } catch (e) { return false; }
 }
-app.get('/api/reklam/ssv', async (req, res) => {
+app.get('/api/reklam/ssv', async (req, res) => { 
     try {
         const ham = String(req.originalUrl.split('?')[1] || '');
         let anahtarlar = await admobAnahtarlariAl(false);
