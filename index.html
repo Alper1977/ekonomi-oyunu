@@ -1861,7 +1861,7 @@ async function sistemeGirisYap() {
         changePage('page-splash');
         try { await Promise.race([anaDongu(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
         await splashBekleVeGec('page-mali');
-        pushBaslat(); setTimeout(reklamBaslat, 8000);
+        pushBaslat(); setTimeout(reklamBaslat, 8000); setTimeout(bildirimYakalaBaslat, 3000);
 
 
 
@@ -5639,6 +5639,103 @@ async function odulluAdminKaydet() {
     } catch (err) { modalGoster('Sunucuya ulaşılamadı.'); }
 }
 // ---------- /REKLAM ----------
+// ---------- 🔔 FIREBASE KONSOLUNDAN GELEN BİLDİRİMLERİ ZİLE KAYDET ----------
+// Firebase konsolundan atılan bildirimler bizim sunucumuzdan geçmez, bu yüzden zilde görünmezdi. Telefon bunları yakalar
+// (uygulama açıkken gelince, dokunulunca ve bildirim çubuğunda bekleyenleri uygulama her açıldığında) ve sunucuya zile eklettirir.
+// Bizim sunucumuzdan gelenlerde "tur" alanı vardır ve zaten zildedir; onlar atlanır.
+const _yakala = { kurulum: false, gorulen: [], bekleyen: [], yolda: [], zaman: null, sonTarama: 0, gonderiliyor: false };
+
+function yakalaEklentisi() {
+    try {
+        let C = window.Capacitor;
+        if (!C || (typeof C.isNativePlatform === 'function' && !C.isNativePlatform())) return null;
+        if (typeof C.isPluginAvailable === 'function' && !C.isPluginAvailable('PushNotifications')) return null;
+        if (C.Plugins && C.Plugins.PushNotifications) return C.Plugins.PushNotifications;
+        if (typeof C.registerPlugin === 'function') {
+            if (!window._pushYakalaProxy) window._pushYakalaProxy = C.registerPlugin('PushNotifications');
+            return window._pushYakalaProxy;
+        }
+    } catch (e) {}
+    return null;
+}
+
+function yakalaGorulenleriYukle() {
+    try { let v = JSON.parse(localStorage.getItem('yakalananBildirimler') || '[]'); if (Array.isArray(v)) _yakala.gorulen = v.slice(-200); } catch (e) {}
+}
+function yakalaGorulenleriKaydet() {
+    try { localStorage.setItem('yakalananBildirimler', JSON.stringify(_yakala.gorulen.slice(-200))); } catch (e) {}
+}
+
+function yakalaBildirim(n) {
+    if (!n) return;
+    let d = n.data || {};
+    if (d.tur) return;   // bizim sunucumuzdan geldi: zaten zilde
+    let baslik = String(n.title || '').trim(), govde = String(n.body || '').trim();
+    if (!baslik && !govde) return;
+    let mid = d['google.message_id'] || d['gcm.message_id'] || d.message_id || d.messageId;
+    let anahtar = (mid ? 'm:' + mid : 't:' + (n.id || '') + ':' + baslik + '|' + govde).slice(0, 120);
+    if (_yakala.gorulen.includes(anahtar) || _yakala.yolda.includes(anahtar) || _yakala.bekleyen.some(b => b.disId === anahtar)) return;
+    _yakala.bekleyen.push({ baslik: baslik, govde: govde, disId: anahtar });
+    yakalaGonderPlanla();
+}
+
+function yakalaGonderPlanla() {
+    clearTimeout(_yakala.zaman);
+    _yakala.zaman = setTimeout(yakalaGonder, 600);
+}
+
+async function yakalaGonder() {
+    if (_yakala.gonderiliyor || !_yakala.bekleyen.length) return;
+    _yakala.gonderiliyor = true;
+    let paket = _yakala.bekleyen.splice(0, 20);
+    _yakala.yolda = paket.map(b => b.disId);
+    let basarili = false;
+    try {
+        let r = await fetch('/api/bildirim-yakala', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ bildirimler: paket }) });
+        if (!r.ok) throw new Error('http ' + r.status);
+        let d = await r.json();
+        if (!d || !d.basari) throw new Error('reddedildi');
+        basarili = true;
+        paket.forEach(b => _yakala.gorulen.push(b.disId));
+        yakalaGorulenleriKaydet();
+        if (d.eklenen > 0 && typeof bildirimSayisiniGuncelle === 'function') bildirimSayisiniGuncelle();   // zildeki kırmızı sayı güncellensin
+    } catch (e) {
+        _yakala.bekleyen = paket.concat(_yakala.bekleyen).slice(0, 40);   // giriş yapılmamış ya da bağlantı yok: sonraki taramada tekrar denenir
+    } finally {
+        _yakala.yolda = [];
+        _yakala.gonderiliyor = false;
+    }
+    if (basarili && _yakala.bekleyen.length) yakalaGonderPlanla();
+}
+
+// Bildirim çubuğunda bekleyen (henüz dokunulmamış) bildirimleri tara
+async function yakalaTara() {
+    let PN = yakalaEklentisi();
+    if (!PN || typeof PN.getDeliveredNotifications !== 'function') return;
+    if (Date.now() - _yakala.sonTarama < 3000) return;
+    _yakala.sonTarama = Date.now();
+    try {
+        let r = await PN.getDeliveredNotifications();
+        ((r && r.notifications) || []).forEach(yakalaBildirim);
+    } catch (e) {}
+    yakalaGonderPlanla();   // önceki başarısız denemeleri de yeniden dene
+}
+
+function bildirimYakalaBaslat() {
+    if (_yakala.kurulum) { yakalaTara(); return; }
+    let PN = yakalaEklentisi();
+    if (!PN) return;   // tarayıcı ya da eski sürüm
+    _yakala.kurulum = true;
+    yakalaGorulenleriYukle();
+    try {
+        PN.addListener('pushNotificationReceived', n => yakalaBildirim(n));                                  // uygulama açıkken geldi
+        PN.addListener('pushNotificationActionPerformed', a => yakalaBildirim(a && a.notification));          // bildirime dokunuldu
+    } catch (e) {}
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) yakalaTara(); });
+    window.addEventListener('focus', yakalaTara);
+    yakalaTara();
+}
+// ---------- /BİLDİRİM YAKALA ----------
  
 function changePage(p) {
     let hedefSayfa = document.getElementById(p);
@@ -6790,7 +6887,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
                 try { await Promise.race([anaDongu(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
                 await splashBekleVeGec('page-mali');
-                pushBaslat(); setTimeout(reklamBaslat, 8000);
+                pushBaslat(); setTimeout(reklamBaslat, 8000); setTimeout(bildirimYakalaBaslat, 3000);
               
                 guncelle();
 
