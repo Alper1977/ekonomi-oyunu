@@ -262,6 +262,13 @@ button:not([style*="background"]):not(.btn-green):not(.btn-red):not(.nav-btn-kir
     transform: translateY(1px);
 }
 button:disabled { opacity: 0.65; }
+/* 📢 Reklam yuvaları (320x50). Varsayılan gizli; reklam hazır olunca açılır */
+.reklam-yeri { display: none; width: 320px; max-width: 100%; height: 50px; margin: 10px auto 0 auto; box-sizing: border-box; }
+.reklam-yeri.aktif { display: block; }
+body.reklam-test .reklam-yeri.aktif { outline: 1px dashed #ffcc00; }   /* sadece test modunda yuvanın yerini gösterir */
+
+     
+     .odullu-kart { display: none; margin: 0 0 12px 0; padding: 10px; border-radius: 8px; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,204,0,0.5); text-align: center; font-size: 12px; color: #ddd; }
     </style>
 </head>
 <body>
@@ -674,7 +681,11 @@ button:disabled { opacity: 0.65; }
     <!-- VARLIKLAR SAYFASI -->
 <div id="page-varlik" class="page" style="display:none;">
     <div class="content">
-        <h2>Varlıklarım</h2>
+        <div style="position: sticky; top: 0; background: #002366; z-index: 5; margin: 0 -15px; padding: 0 15px 12px 15px;">
+            <h2>Varlıklarım</h2>
+            <div class="reklam-yeri" id="reklam-varlik"></div>
+        </div>
+     
         <div id="varliklar-listesi"></div>
     </div> <!-- .content bitti -->
     <div class="nav-bar">
@@ -689,7 +700,10 @@ button:disabled { opacity: 0.65; }
 <!-- TAHSİLAT SAYFASI (Varlıklar'dan tamamen ayrıldı) -->
 <div id="page-tahsilat" class="page" style="display:none;">
     <div class="content">
-        <h2>Müşteri Tahsilatları</h2>
+         <div style="position: sticky; top: 0; background: #002366; z-index: 5; margin: 0 -15px; padding: 0 15px 12px 15px;">
+            <h2>Müşteri Tahsilatları</h2>
+            <div class="reklam-yeri" id="reklam-tahsilat"></div>
+        </div>
         <div id="musteri-talepleri-listesi"></div>
     </div> <!-- .content bitti -->
     <div class="nav-bar">
@@ -711,6 +725,7 @@ button:disabled { opacity: 0.65; }
             </div>
             <div class="faiz-mavi" style="color: #4da6ff; margin-bottom: 5px; font-size: 13px;">Yatırım Kredisi Aylık Faiz Oranı %<span id="yazi-yatirim-faiz">5</span></div>
             <h2 style="margin: 0; color: #ffffff; font-size: 18px;">Yatırım İşlemleri</h2>
+         <div class="reklam-yeri" id="reklam-yatirim"></div>
         </div>
 
         <!-- Tüm yatırım seçenekleri burada dinamik olarak listelenecek -->
@@ -734,6 +749,7 @@ button:disabled { opacity: 0.65; }
             </div>
             <div class="faiz-mavi" style="color: #4da6ff; margin-bottom: 5px; font-size: 13px;">Yatırım Kredisi Aylık Faiz Oranı %<span id="yazi-ilan-faiz">5</span></div>
             <h2 style="margin: 0; color: #ffffff; font-size: 18px;">Satılık İlanları</h2>
+            <div class="reklam-yeri" id="reklam-ilan"></div>
         </div>
         
         <!-- Tüm ilanlar burada dinamik olarak listelenecek -->
@@ -1815,7 +1831,7 @@ async function sistemeGirisYap() {
         changePage('page-splash');
         try { await Promise.race([anaDongu(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
         await splashBekleVeGec('page-mali');
-        pushBaslat();
+        pushBaslat(); setTimeout(reklamBaslat, 8000);
 
 
 
@@ -5264,6 +5280,335 @@ async function ilanKredisiniKesinOnayla() {
         window._ilanKrediDevam = false;
     }
 }
+// ---------- 📢 REKLAM (Google AdMob): banner + ödüllü reklam ----------
+// Banner (320x50): Varlıklarım, Yatırım İşlemleri, İlanlar, Müşteri Tahsilatları sayfalarında.
+// Ödüllü reklam ("izle, kazan"): Varlıklarım, Yatırım ve İlanlar sayfalarında, günde 3 zaman aralığında.
+// Reklam telefonun yerel bir bileşenidir, sayfayla birlikte kaymaz. Bu yüzden her sayfada yerinde duran (sabit) bir "yuva"
+// bırakılır ve banner o yuvanın bulunduğu noktaya yerleştirilir. Reklam sadece uygulamada ve sunucudan açıksa görünür.
+const REKLAM_YUVALARI = { 'page-varlik': 'reklam-varlik', 'page-yatirim': 'reklam-yatirim', 'page-ilan': 'reklam-ilan', 'page-tahsilat': 'reklam-tahsilat' };
+const _reklam = { eklenti: null, ayar: null, kurulum: false, hazir: false, var: false, gorunur: false, margin: null, sayfa: null, zaman: null, hataBitis: 0 };
+
+function admobEklentisi() {
+    try {
+        let C = window.Capacitor;
+        if (!C || (typeof C.isNativePlatform === 'function' && !C.isNativePlatform())) return null;
+        if (typeof C.isPluginAvailable === 'function' && !C.isPluginAvailable('AdMob')) return null;
+        if (C.Plugins && C.Plugins.AdMob) return C.Plugins.AdMob;
+        if (typeof C.registerPlugin === 'function') {
+            if (!window._admobProxy) window._admobProxy = C.registerPlugin('AdMob');
+            return window._admobProxy;
+        }
+    } catch (e) {}
+    return null;
+}
+
+function reklamPlatform() { return (window.Capacitor && typeof Capacitor.getPlatform === 'function') ? Capacitor.getPlatform() : 'web'; }
+
+// iPhone çentik/durum çubuğu payı (eklenti konumu bu paydan sonrasını sayar)
+function reklamGuvenliUst() {
+    try {
+        let d = document.createElement('div');
+        d.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;padding-top:env(safe-area-inset-top, 0px);visibility:hidden;';
+        document.body.appendChild(d);
+        let v = d.getBoundingClientRect().height;
+        document.body.removeChild(d);
+        return Number(v) || 0;
+    } catch (e) { return 0; }
+}
+
+function reklamYuvalariniKapat() {
+    Object.values(REKLAM_YUVALARI).forEach(id => { let e = document.getElementById(id); if (e) e.classList.remove('aktif'); });
+}
+
+function reklamiGizle() {
+    try { if (_reklam.eklenti && _reklam.var && _reklam.gorunur) { _reklam.gorunur = false; _reklam.eklenti.hideBanner().catch(() => {}); } } catch (e) {}
+}
+
+function reklamiKaldir() {
+    try { if (_reklam.eklenti && _reklam.var) { _reklam.var = false; _reklam.gorunur = false; _reklam.margin = null; _reklam.eklenti.removeBanner().catch(() => {}); } } catch (e) {}
+}
+
+// Sayfa her açıldığında: önceki oturumdan kalmış reklam varsa temizle (çıkış yapınca sayfa yenilenir)
+function reklamBaslangicTemizligi() {
+    try { let A = admobEklentisi(); if (A) A.removeBanner().catch(() => {}); } catch (e) {}
+}
+reklamBaslangicTemizligi();
+
+async function reklamBaslat() {
+    if (_reklam.kurulum) return;
+    _reklam.kurulum = true;
+    const AdMob = admobEklentisi();
+    if (!AdMob) return;   // web ya da reklam eklentisi olmayan eski sürüm: reklam yok
+    try {
+        let r = await fetch('/api/reklam-ayar', { credentials: 'include' });
+        let ayar = await r.json();
+        let platform = reklamPlatform();
+        if (!ayar || !ayar.aktif || !(ayar[platform] && (ayar[platform].banner || ayar[platform].odullu))) return;
+
+        // 1) Onay formu: Avrupa Birliği / Birleşik Krallık için zorunlu, gerekmiyorsa hiçbir şey göstermez
+        try {
+            let bilgi = await AdMob.requestConsentInfo();
+            if (bilgi && bilgi.isConsentFormAvailable && bilgi.status === 'REQUIRED') {
+                await AdMob.showConsentForm();
+                bilgi = await AdMob.requestConsentInfo();
+            }
+            if (bilgi && bilgi.canRequestAds === false) return;   // kullanıcı reklama izin vermedi
+        } catch (e) { console.warn('Reklam onayı alınamadı:', e); }
+
+        // 2) iPhone izleme izni (App Tracking Transparency)
+        if (platform === 'ios') {
+            try {
+                let d = await AdMob.trackingAuthorizationStatus();
+                if (d && d.status === 'notDetermined') await AdMob.requestTrackingAuthorization();
+            } catch (e) {}
+        }
+
+        await AdMob.initialize({ initializeForTesting: !!ayar.test });
+        AdMob.addListener('bannerAdFailedToLoad', () => {
+            _reklam.hataBitis = Date.now() + 60000;   // 1 dakika boyunca yeniden deneme, boş yuva bırakma
+            reklamYuvalariniKapat();
+            reklamiKaldir();
+        });
+        odulluDinleyicileriKur(AdMob);
+        _reklam.eklenti = AdMob;
+        _reklam.ayar = ayar;
+        _reklam.hazir = true;
+        document.body.classList.toggle('reklam-test', !!ayar.test);
+        reklamSayfaDegisti(typeof state !== 'undefined' ? state.aktifSayfa : null);
+    } catch (e) { console.warn('Reklam başlatılamadı:', e); }
+}
+
+// Her sayfa değişiminde çağrılır (changePage içinden)
+function reklamSayfaDegisti(sayfa) {
+    try { odulluSayfaDegisti(sayfa); } catch (e) {}
+    _reklam.sayfa = sayfa;
+    reklamYuvalariniKapat();
+    clearTimeout(_reklam.zaman);
+    if (!_reklam.hazir) return;
+    let yuvaId = REKLAM_YUVALARI[sayfa];
+    if (!yuvaId || !(_reklam.ayar[reklamPlatform()] || {}).banner) { reklamiGizle(); return; }
+    if (Date.now() < _reklam.hataBitis) return;
+    let yuva = document.getElementById(yuvaId);
+    if (!yuva) return;
+    yuva.classList.add('aktif');
+    _reklam.zaman = setTimeout(() => reklamiYerlestir(sayfa, yuvaId), 120);   // sayfa yerleşimi otursun
+}
+
+async function reklamiYerlestir(sayfa, yuvaId) {
+    if (_reklam.sayfa !== sayfa || !_reklam.hazir) return;   // bu arada başka sayfaya geçildi
+    const AdMob = _reklam.eklenti, ayar = _reklam.ayar, platform = reklamPlatform();
+    let yuva = document.getElementById(yuvaId);
+    if (!yuva) return;
+    let ofset = Number(platform === 'ios' ? ayar.ofsetIos : ayar.ofsetAndroid) || 0;
+    let margin = Math.max(0, Math.round(yuva.getBoundingClientRect().top - reklamGuvenliUst() + ofset));
+    try {
+        if (_reklam.var && _reklam.margin !== null && Math.abs(_reklam.margin - margin) <= 1) {
+            if (!_reklam.gorunur) { await AdMob.resumeBanner(); _reklam.gorunur = true; }   // aynı yer: yeniden reklam isteme
+            return;
+        }
+        if (_reklam.var) { await AdMob.removeBanner(); _reklam.var = false; }
+        await AdMob.showBanner({ adId: ayar[platform].banner, adSize: 'BANNER', position: 'TOP_CENTER', margin: margin, isTesting: !!ayar.test });
+        _reklam.var = true; _reklam.gorunur = true; _reklam.margin = margin;
+    } catch (e) {
+        console.warn('Reklam gösterilemedi:', e);
+        reklamYuvalariniKapat();
+        _reklam.var = false; _reklam.gorunur = false; _reklam.margin = null;
+    }
+}
+
+// ---------- 🎁 ÖDÜLLÜ REKLAM (izle, kazan) ----------
+// Ödülü yatıran taraf SUNUCUdur: reklam bitince AdMob sunucumuza imzalı onay gönderir (SSV). Bu kod sadece reklamı gösterir,
+// sunucunun ödülü yatırmasını bekler ve ekranı günceller. (Test modunda Google onay göndermediği için telefonun bildirimi kullanılır.)
+const ODULLU_SAYFALARI = { 'page-varlik': 'varlik', 'page-yatirim': 'yatirim', 'page-ilan': 'ilan' };
+const _odullu = { durum: null, sonIstek: 0, mesgul: false, odulSinyali: false, kapandiCoz: null, dinleyici: false };
+
+function odulluBekle(ms) { return new Promise(r => setTimeout(r, ms)); }
+function odulluZamanAsimli(soz, ms) { return Promise.race([soz, new Promise((_, red) => setTimeout(() => red(new Error('zaman-asimi')), ms))]); }
+
+function odulluDinleyicileriKur(AdMob) {
+    if (_odullu.dinleyici) return;
+    _odullu.dinleyici = true;
+    try {
+        AdMob.addListener('onRewardedVideoAdReward', () => { _odullu.odulSinyali = true; });
+        AdMob.addListener('onRewardedVideoAdDismissed', () => { if (_odullu.kapandiCoz) _odullu.kapandiCoz(); });
+    } catch (e) {}
+}
+
+async function odulluDurumAl(zorla) {
+    if (!zorla && _odullu.durum && Date.now() - _odullu.sonIstek < 20000) return _odullu.durum;
+    try {
+        let r = await fetch('/api/reklam/durum', { credentials: 'include' });
+        if (r.ok) { let d = await r.json(); if (d && d.basari) { _odullu.durum = d; _odullu.sonIstek = Date.now(); } }
+    } catch (e) {}
+    return _odullu.durum;
+}
+
+function odulluMetin(o) { return Number(o.miktar).toLocaleString('tr-TR') + (o.tur === 'altin' ? ' gr' : '') + ' ' + o.ad; }
+
+function odulluKartiniCiz() {
+    Object.values(ODULLU_SAYFALARI).forEach(anahtar => {
+        let kutu = document.getElementById('odullu-kart-' + anahtar);
+        if (!kutu) return;
+        let d = _odullu.durum, ayar = _reklam.ayar, pl = reklamPlatform();
+        let hazir = _reklam.hazir && _reklam.eklenti && ayar && ayar[pl] && ayar[pl].odullu && d && d.aktif && d.sayfalar && d.sayfalar[anahtar];
+        if (!hazir) { kutu.style.display = 'none'; kutu.innerHTML = ''; return; }
+        let alinan = d.alinan[anahtar] || [false, false, false];
+        let sayi = alinan.filter(Boolean).length;
+        let metin = odulluMetin(d.sayfalar[anahtar]);
+        let govde;
+        if (d.aktifPencere >= 0 && !alinan[d.aktifPencere]) {
+            let pc = d.pencereler[d.aktifPencere];
+            govde = `<button onclick="odulluIzle('${anahtar}')" ${_odullu.mesgul ? 'disabled' : ''} style="width:100%; padding:10px; font-size:13px;">${_odullu.mesgul ? '⏳ Reklam hazırlanıyor...' : '🎁 REKLAM İZLE • ' + metin + ' KAZAN'}</button>`
+                  + `<div style="margin-top:6px; font-size:11px; color:#aaa;">Şu an açık: ${pc.bas} - ${pc.bit} • Bugün ${sayi}/3 ödül alındı</div>`;
+        } else if (d.aktifPencere >= 0) {
+            govde = `<div style="color:#00e676; font-weight:bold;">✅ Bu aralığın ödülünü aldınız</div>`
+                  + `<div style="margin-top:4px; font-size:11px; color:#aaa;">Sonraki ödüllü reklam: ${d.siradaki} • Bugün ${sayi}/3 ödül alındı</div>`;
+        } else {
+            govde = `<div style="color:#ffcc00; font-weight:bold;">🎁 Sonraki ödüllü reklam: ${d.siradaki}</div>`
+                  + `<div style="margin-top:4px; font-size:11px; color:#aaa;">Ödül: ${metin} • Bugün ${sayi}/3 ödül alındı</div>`;
+        }
+        kutu.style.display = 'block';
+        kutu.innerHTML = govde;
+    });
+}
+
+function odulluSayfaDegisti(sayfa) {
+    if (sayfa === 'page-admin') { odulluAdminYukle(); return; }
+    if (!ODULLU_SAYFALARI[sayfa]) return;
+    odulluKartiniCiz();                                   // eldeki bilgiyle hemen çiz
+    odulluDurumAl(false).then(odulluKartiniCiz);          // sonra sunucudan tazele
+}
+
+// Kartlar açık sayfadayken 30 saniyede bir tazelenir (aralık açılıp kapanınca görünüm kendiliğinden değişir)
+setInterval(() => {
+    let sayfa = (typeof state !== 'undefined' && state) ? state.aktifSayfa : null;
+    if (ODULLU_SAYFALARI[sayfa] && _reklam.hazir && !_odullu.mesgul) odulluDurumAl(true).then(odulluKartiniCiz);
+}, 30000);
+
+async function odulluYattiMi(anahtar, pencere, azamiMs) {
+    let bitis = Date.now() + azamiMs;
+    for (;;) {
+        let d = await odulluDurumAl(true);
+        if (d && d.alinan && d.alinan[anahtar] && d.alinan[anahtar][pencere]) return true;
+        if (Date.now() >= bitis) return false;
+        await odulluBekle(2000);
+    }
+}
+
+async function odulluPortfoyuYenile() {
+    try {
+        let r = await fetch('/api/portfoy-getir', { credentials: 'include' });
+        let d = await r.json();
+        if (d && typeof state !== 'undefined') {
+            ['dolar', 'euro', 'altin'].forEach(k => { if (d[k] !== undefined) state[k] = d[k]; });
+            if (d.sonGuncelleme) state._sonGuncelleme = d.sonGuncelleme;
+        }
+    } catch (e) {}
+    if (typeof guncelle === 'function') guncelle();
+}
+
+async function odulluIzle(anahtar) {
+    if (_odullu.mesgul) return;
+    const A = _reklam.eklenti, ayar = _reklam.ayar, platform = reklamPlatform();
+    const birim = ayar && ayar[platform] && ayar[platform].odullu;
+    if (!_reklam.hazir || !A || !birim) { modalGoster('Reklam şu anda hazır değil. Birazdan tekrar deneyin.'); return; }
+    _odullu.mesgul = true;
+    _odullu.odulSinyali = false;
+    odulluKartiniCiz();
+    let pencere = -1, kazanildi = false, gosterHata = null;
+    try {
+        let d = await odulluDurumAl(true);
+        if (!d || !d.aktif || d.aktifPencere < 0 || (d.alinan[anahtar] || [])[d.aktifPencere]) {
+            modalGoster('Bu ödül şu anda alınamıyor. Zaman aralığı kapanmış ya da ödülü zaten almış olabilirsiniz.');
+            return;
+        }
+        pencere = d.aktifPencere;
+        try { if (typeof portfoyuSunucuyaKaydet === 'function') await portfoyuSunucuyaKaydet(state); } catch (e) {}
+        try {
+            await odulluZamanAsimli(A.prepareRewardVideoAd({
+                adId: birim, isTesting: !!ayar.test,
+                ssv: { userId: String(d.kullaniciId), customData: JSON.stringify({ sayfa: anahtar, pencere: pencere }) }
+            }), 20000);
+        } catch (e) { modalGoster('Reklam şu anda yüklenemedi. Biraz sonra tekrar deneyin.'); return; }
+
+        let kapandi = new Promise(r => { _odullu.kapandiCoz = r; });
+        let gosterim = A.showRewardVideoAd().then(() => { kazanildi = true; }).catch(e => { gosterHata = e; });   // ödül kazanılınca çözülür
+        await Promise.race([gosterim, kapandi, odulluBekle(240000)]);
+        if (!kazanildi && !_odullu.odulSinyali && !gosterHata) await Promise.race([gosterim, odulluBekle(1500)]);   // kapanış ile ödül sinyali arasındaki kısa fark
+        kazanildi = kazanildi || _odullu.odulSinyali;
+        if (!kazanildi && gosterHata) { modalGoster('Reklam gösterilemedi. Biraz sonra tekrar deneyin.'); return; }
+
+        if (kazanildi && ayar.test) {   // yalnız test modu: Google test reklamlarında sunucuya onay göndermez
+            try { await fetch('/api/reklam/odul-al', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ sayfa: anahtar }) }); } catch (e) {}
+        }
+        let yatti = await odulluYattiMi(anahtar, pencere, kazanildi ? 30000 : 3000);
+        if (yatti) {
+            await odulluPortfoyuYenile();
+            let o = _odullu.durum && _odullu.durum.sayfalar ? _odullu.durum.sayfalar[anahtar] : null;
+            if (o && typeof tahsilatKutlamasi === 'function') { try { tahsilatKutlamasi(o.miktar); } catch (e) {} }
+            modalGoster('🎉 Tebrikler!<br><br>Hesabınıza ' + (o ? '<b>' + odulluMetin(o) + '</b> ' : '') + 'yattı.');
+        } else if (kazanildi) {
+            modalGoster('Reklamı izlediniz, ödülünüz doğrulanıyor. Birkaç dakika içinde hesabınıza yatacak.');
+        } else {
+            modalGoster('Reklam sonuna kadar izlenmediği için ödül verilmedi. Aynı aralıkta tekrar deneyebilirsiniz.');
+        }
+    } catch (e) {
+        console.warn('Ödüllü reklam hatası:', e);
+        modalGoster('Bir sorun oluştu. Biraz sonra tekrar deneyin.');
+    } finally {
+        _odullu.mesgul = false;
+        _odullu.kapandiCoz = null;
+        await odulluDurumAl(true);
+        odulluKartiniCiz();
+    }
+}
+
+// ---------- 🛠️ YÖNETİCİ: ödüllü reklam ayarları ----------
+function odulluSayi(metin) {
+    let t = String(metin === undefined || metin === null ? '' : metin).trim().replace(/\s/g, '');
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');   // 1.000 / 1.000,5
+    else t = t.replace(',', '.');                                                            // 7,5
+    return Number(t);
+}
+
+async function odulluAdminYukle() {
+    try {
+        let r = await fetch('/api/admin/odullu-reklam', { credentials: 'include' });
+        let d = await r.json();
+        if (!d || !d.basari) return;
+        let a = d.ayar, e = id => document.getElementById(id);
+        if (e('odullu-aktif')) e('odullu-aktif').checked = !!a.aktif;
+        if (e('odullu-bildirim')) e('odullu-bildirim').checked = !!a.bildirim;
+        ['varlik', 'yatirim', 'ilan'].forEach(s => {
+            if (e('odullu-tur-' + s)) e('odullu-tur-' + s).value = a.sayfalar[s].tur;
+            if (e('odullu-miktar-' + s)) e('odullu-miktar-' + s).value = String(a.sayfalar[s].miktar).replace('.', ',');
+        });
+        a.pencereler.forEach((p, i) => {
+            if (e(`odullu-p${i}-bas-s`)) e(`odullu-p${i}-bas-s`).value = Math.floor(p.bas / 60);
+            if (e(`odullu-p${i}-bas-d`)) e(`odullu-p${i}-bas-d`).value = p.bas % 60;
+            if (e(`odullu-p${i}-bit-s`)) e(`odullu-p${i}-bit-s`).value = Math.floor(p.bit / 60);
+            if (e(`odullu-p${i}-bit-d`)) e(`odullu-p${i}-bit-d`).value = p.bit % 60;
+        });
+        let b = d.bugunVerilen || {};
+        if (e('odullu-bugun')) e('odullu-bugun').innerText = `Bugün verilen ödül: Varlıklar ${b.varlik || 0} • Yatırım ${b.yatirim || 0} • İlanlar ${b.ilan || 0}`;
+    } catch (err) {}
+}
+
+async function odulluAdminKaydet() {
+    let e = id => document.getElementById(id), v = id => (e(id) ? e(id).value : '');
+    let ayar = { aktif: !!(e('odullu-aktif') && e('odullu-aktif').checked), bildirim: !!(e('odullu-bildirim') && e('odullu-bildirim').checked), sayfalar: {}, pencereler: [] };
+    ['varlik', 'yatirim', 'ilan'].forEach(s => { ayar.sayfalar[s] = { tur: v('odullu-tur-' + s), miktar: odulluSayi(v('odullu-miktar-' + s)) }; });
+    for (let i = 0; i < 3; i++) {
+        ayar.pencereler.push({ bas: Number(v(`odullu-p${i}-bas-s`)) * 60 + Number(v(`odullu-p${i}-bas-d`) || 0), bit: Number(v(`odullu-p${i}-bit-s`)) * 60 + Number(v(`odullu-p${i}-bit-d`) || 0) });
+    }
+    try {
+        let r = await fetch('/api/admin/odullu-reklam', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ ayar }) });
+        let d = await r.json();
+        modalGoster(d.basari ? '✅ Ödüllü reklam ayarları kaydedildi. Yeni ödül ve saatler hemen geçerli.' : '⚠️ Kaydedilemedi: ' + (d.mesaj || 'bilinmeyen hata'));
+        if (d.basari) odulluAdminYukle();
+    } catch (err) { modalGoster('Sunucuya ulaşılamadı.'); }
+}
+// ---------- /REKLAM ----------
  
 function changePage(p) {
     let hedefSayfa = document.getElementById(p);
@@ -5297,7 +5642,8 @@ function changePage(p) {
     }
 
     // Eğer Mali Tablo açıldıysa grafiği tetikle
-    if (p === 'page-mali') pushAnahtarYenile();
+     if (p === 'page-mali') pushAnahtarYenile();
+    if (typeof reklamSayfaDegisti === 'function') reklamSayfaDegisti(p);
     if (p === 'page-mali' && typeof maliGrafigiBaslat === 'function') {
         setTimeout(maliGrafigiBaslat, 50);
     }
@@ -6414,7 +6760,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
                 try { await Promise.race([anaDongu(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
                 await splashBekleVeGec('page-mali');
-                pushBaslat();
+                pushBaslat(); setTimeout(reklamBaslat, 8000);
               
                 guncelle();
 
