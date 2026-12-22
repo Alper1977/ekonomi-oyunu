@@ -2733,6 +2733,58 @@ app.get('/api/admin/fcm-test', adminZorunlu, async (req, res) => {
     } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
 });
 
+// --- 📣 YÖNETİCİ DUYURUSU: Firebase konsoluna ihtiyaç duymadan tüm üyelere (iPhone + Android) bildirim, zile de düşer ---
+let _sonDuyuru = { anahtar: '', zaman: 0 };
+app.post('/api/admin/duyuru', adminZorunlu, (req, res) => {
+    try {
+        const b = req.body || {};
+        const temiz = (v, n) => String(v === undefined || v === null ? '' : v).replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+        const baslik = temiz(b.baslik, 60), govde = temiz(b.govde, 240);
+        const hedef = b.hedef === 'ben' ? 'ben' : 'hepsi';
+        if (!baslik || !govde) return res.status(400).json({ basari: false, mesaj: 'Başlık ve mesaj boş olamaz.' });
+        if (b.onay !== true) return res.status(400).json({ basari: false, mesaj: 'Gönderim onaylanmadı.' });
+        const anahtar = hedef + '|' + baslik + '|' + govde;
+        if (hedef === 'hepsi' && _sonDuyuru.anahtar === anahtar && Date.now() - _sonDuyuru.zaman < 2 * 60 * 1000)
+            return res.status(429).json({ basari: false, mesaj: 'Aynı duyuru 2 dakika içinde zaten gönderildi.' });
+        const uyeler = hedef === 'ben'
+            ? [{ id: req.session.kullanici.id }]
+            : db.prepare(`SELECT id FROM kullanicilar LIMIT 20000`).all();
+        uyeler.forEach(u => pushKuyrugaEkle(u.id, 'duyuru', baslik, govde));
+        if (hedef === 'hepsi') _sonDuyuru = { anahtar, zaman: Date.now() };
+        console.log(`[duyuru] "${baslik}" ${uyeler.length} üyeye kuyruğa alındı (${hedef})`);
+        res.json({ basari: true, hedefUye: uyeler.length, not: sessizSaatMi() ? 'Gece saati (23:00-08:00): zile hemen düştü, telefona sabah 08:00\'de gidecek.' : 'Telefonlara birkaç saniye içinde gidecek, zile hemen düştü.' });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+
+// --- 🔧 REKLAM GÜNLÜĞÜ (yalnız test modunda): telefon reklamın her adımını buraya yazar; yönetici okuyup sorunu bulur ---
+db.prepare(`CREATE TABLE IF NOT EXISTS reklam_gunluk (id INTEGER PRIMARY KEY AUTOINCREMENT, zaman INTEGER, platform TEXT, olay TEXT, detay TEXT)`).run();
+const _reklamGunlukSayac = new Map();
+app.post('/api/reklam-gunluk', (req, res) => {
+    try {
+        if (process.env.ADMOB_TEST !== '1') return res.status(204).end();   // yayında günlük tutulmaz
+        const ip = String(req.ip || ''), saat = Math.floor(Date.now() / 3600000), k = ip + ':' + saat;
+        const n = (_reklamGunlukSayac.get(k) || 0) + 1; _reklamGunlukSayac.set(k, n);
+        if (_reklamGunlukSayac.size > 5000) _reklamGunlukSayac.clear();
+        if (n > 150) return res.status(429).json({ basari: false });
+        const b = req.body || {};
+        const olay = String(b.olay || '').replace(/[^0-9A-Za-z_-]/g, '').slice(0, 40);
+        if (!olay) return res.status(400).json({ basari: false });
+        const platform = b.platform === 'ios' ? 'ios' : (b.platform === 'android' ? 'android' : 'diger');
+        let detay = ''; try { detay = JSON.stringify(b.detay === undefined ? null : b.detay).slice(0, 700); } catch (e) {}
+        db.prepare(`INSERT INTO reklam_gunluk (zaman, platform, olay, detay) VALUES (?, ?, ?, ?)`).run(Date.now(), platform, olay, detay);
+        db.prepare(`DELETE FROM reklam_gunluk WHERE id NOT IN (SELECT id FROM reklam_gunluk ORDER BY id DESC LIMIT 400)`).run();
+        res.json({ basari: true });
+    } catch (e) { res.status(500).json({ basari: false }); }
+});
+app.get('/api/admin/reklam-gunluk', adminZorunlu, (req, res) => {
+    try {
+        const platform = req.query.platform === 'ios' || req.query.platform === 'android' ? req.query.platform : null;
+        const satirlar = db.prepare(`SELECT zaman, platform, olay, detay FROM reklam_gunluk ${platform ? 'WHERE platform = ?' : ''} ORDER BY id DESC LIMIT 60`).all(...(platform ? [platform] : []))
+            .map(r => `${new Date(r.zaman + 3 * 3600 * 1000).toISOString().slice(11, 19)} ${r.platform} ${r.olay} ${r.detay}`);
+        res.json({ basari: true, not: 'Saat Türkiye saatidir. En yeni satır en üstte. Sadece iPhone için: ?platform=ios', sayi: satirlar.length, satirlar });
+    } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
+});
+
 // 🧹 ADMIN: Sahipsiz krediler = hiçbir varlığa bağlı olmayan (icra olmayan) krediler. Varsayılan SADECE listeler.
 // Silmek için adresin sonuna ?uygula=1 ekleyin.
 app.get('/api/admin/yetim-krediler', adminZorunlu, (req, res) => {
