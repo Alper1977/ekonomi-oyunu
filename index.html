@@ -1861,7 +1861,7 @@ async function sistemeGirisYap() {
         changePage('page-splash');
         try { await Promise.race([anaDongu(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
         await splashBekleVeGec('page-mali');
-        pushBaslat(); setTimeout(reklamBaslat, 8000); setTimeout(bildirimYakalaBaslat, 3000);
+        pushBaslat(); setTimeout(reklamBaslat, 2500); setTimeout(bildirimYakalaBaslat, 3000);
 
 
 
@@ -5316,7 +5316,8 @@ async function ilanKredisiniKesinOnayla() {
 // Reklam telefonun yerel bir bileşenidir, sayfayla birlikte kaymaz. Bu yüzden her sayfada yerinde duran (sabit) bir "yuva"
 // bırakılır ve banner o yuvanın bulunduğu noktaya yerleştirilir. Reklam sadece uygulamada ve sunucudan açıksa görünür.
 const REKLAM_YUVALARI = { 'page-varlik': 'reklam-varlik', 'page-yatirim': 'reklam-yatirim', 'page-ilan': 'reklam-ilan', 'page-tahsilat': 'reklam-tahsilat' };
-const _reklam = { eklenti: null, ayar: null, kurulum: false, hazir: false, var: false, gorunur: false, margin: null, sayfa: null, zaman: null, hataBitis: 0 };
+const _reklam = { eklenti: null, ayar: null, ayarSozu: null, deneme: 0, kurulum: false, hazir: false, var: false, gorunur: false, margin: null, sayfa: null, zaman: null, hataBitis: 0, hazirCoz: null };
+_reklam.hazirSozu = new Promise(r => { _reklam.hazirCoz = r; });   // reklam sistemi hazır olunca çözülür (ödüllü reklam düğmesi bunu bekler)
 
 function admobEklentisi() {
     try {
@@ -5364,16 +5365,43 @@ function reklamBaslangicTemizligi() {
 }
 reklamBaslangicTemizligi();
 
+// Reklam ayarını sayfa açılır açılmaz yükler (giriş gerektirmez). Böylece yuvalar, reklam eklentisi hazırlanmadan önce de yer ayırır.
+// Yükleme sürerken tekrar çağrılırsa aynı işi bekler; başarısız olursa sonraki çağrıda yeniden dener.
+function reklamAyariniYukle() {
+    if (_reklam.ayar) return Promise.resolve(_reklam.ayar);
+    if (_reklam.ayarSozu) return _reklam.ayarSozu;
+    if (!admobEklentisi()) return Promise.resolve(null);   // tarayıcı ya da eski sürüm: reklam yok, yuva da yok
+    _reklam.ayarSozu = (async () => {
+        try {
+            let r = await fetch('/api/reklam-ayar', { credentials: 'include' });
+            let ayar = await r.json();
+            let pl = reklamPlatform();
+            if (ayar && ayar.aktif && ayar[pl] && (ayar[pl].banner || ayar[pl].odullu)) {
+                _reklam.ayar = ayar;
+                if (document.body) document.body.classList.toggle('reklam-test', !!ayar.test);
+                if (typeof state !== 'undefined' && state) reklamSayfaDegisti(state.aktifSayfa);   // şu an reklamlı bir sayfadaysak yuvayı hemen aç
+            }
+        } catch (e) {
+        } finally { _reklam.ayarSozu = null; }
+        return _reklam.ayar;
+    })();
+    return _reklam.ayarSozu;
+}
+reklamAyariniYukle();
+
 async function reklamBaslat() {
     if (_reklam.kurulum) return;
     _reklam.kurulum = true;
     const AdMob = admobEklentisi();
     if (!AdMob) return;   // web ya da reklam eklentisi olmayan eski sürüm: reklam yok
     try {
-        let r = await fetch('/api/reklam-ayar', { credentials: 'include' });
-        let ayar = await r.json();
+        let ayar = _reklam.ayar || await reklamAyariniYukle();
         let platform = reklamPlatform();
-        if (!ayar || !ayar.aktif || !(ayar[platform] && (ayar[platform].banner || ayar[platform].odullu))) return;
+        if (!ayar) {   // ayar alınamadı (zayıf bağlantı olabilir): sonra yeniden dene
+            if (++_reklam.deneme < 4) setTimeout(() => { _reklam.kurulum = false; reklamBaslat(); }, 30000);
+            return;
+        }
+        if (!ayar.aktif || !(ayar[platform] && (ayar[platform].banner || ayar[platform].odullu))) return;
 
         // 1) Onay formu: Avrupa Birliği / Birleşik Krallık için zorunlu, gerekmiyorsa hiçbir şey göstermez
         try {
@@ -5403,6 +5431,7 @@ async function reklamBaslat() {
         _reklam.eklenti = AdMob;
         _reklam.ayar = ayar;
         _reklam.hazir = true;
+        _reklam.hazirCoz(true);
         document.body.classList.toggle('reklam-test', !!ayar.test);
         reklamSayfaDegisti(typeof state !== 'undefined' ? state.aktifSayfa : null);
     } catch (e) { console.warn('Reklam başlatılamadı:', e); }
@@ -5414,13 +5443,13 @@ function reklamSayfaDegisti(sayfa) {
     _reklam.sayfa = sayfa;
     reklamYuvalariniKapat();
     clearTimeout(_reklam.zaman);
-    if (!_reklam.hazir) return;
     let yuvaId = REKLAM_YUVALARI[sayfa];
-    if (!yuvaId || !(_reklam.ayar[reklamPlatform()] || {}).banner) { reklamiGizle(); return; }
+    if (!_reklam.ayar || !yuvaId || !(_reklam.ayar[reklamPlatform()] || {}).banner) { reklamiGizle(); return; }
     if (Date.now() < _reklam.hataBitis) return;
     let yuva = document.getElementById(yuvaId);
     if (!yuva) return;
-    yuva.classList.add('aktif');
+    yuva.classList.add('aktif');   // yer, reklam hazır olmadan da ayrılır: sayfa sonradan kaymaz
+    if (!_reklam.hazir) return;    // banner, reklam sistemi hazır olunca yerleşir
     _reklam.zaman = setTimeout(() => reklamiYerlestir(sayfa, yuvaId), 120);   // sayfa yerleşimi otursun
 }
 
@@ -5430,7 +5459,9 @@ async function reklamiYerlestir(sayfa, yuvaId) {
     let yuva = document.getElementById(yuvaId);
     if (!yuva) return;
     let ofset = Number(platform === 'ios' ? ayar.ofsetIos : ayar.ofsetAndroid) || 0;
-    let margin = Math.max(0, Math.round(yuva.getBoundingClientRect().top - reklamGuvenliUst() + ofset));
+    // Android'de çentik payı yoktur. iPhone'da eklenti konumu çentik payından sonra sayıyorsa pay düşülür, ekran kenarından sayıyorsa düşülmez.
+    let guvenliPay = (platform === 'ios' && ayar.iosMarginGuvenliAlandan !== true) ? 0 : reklamGuvenliUst();
+    let margin = Math.max(0, Math.round(yuva.getBoundingClientRect().top - guvenliPay + ofset));
     try {
         if (_reklam.var && _reklam.margin !== null && Math.abs(_reklam.margin - margin) <= 1) {
             if (!_reklam.gorunur) { await AdMob.resumeBanner(); _reklam.gorunur = true; }   // aynı yer: yeniden reklam isteme
@@ -5480,7 +5511,7 @@ function odulluKartiniCiz() {
         let kutu = document.getElementById('odullu-kart-' + anahtar);
         if (!kutu) return;
         let d = _odullu.durum, ayar = _reklam.ayar, pl = reklamPlatform();
-        let hazir = _reklam.hazir && _reklam.eklenti && ayar && ayar[pl] && ayar[pl].odullu && d && d.aktif && d.sayfalar && d.sayfalar[anahtar];
+        let hazir = ayar && admobEklentisi() && ayar[pl] && ayar[pl].odullu && d && d.aktif && d.sayfalar && d.sayfalar[anahtar];
         if (!hazir) { kutu.style.display = 'none'; kutu.innerHTML = ''; return; }
         let alinan = d.alinan[anahtar] || [false, false, false];
         let sayi = alinan.filter(Boolean).length;
@@ -5539,12 +5570,17 @@ async function odulluPortfoyuYenile() {
 
 async function odulluIzle(anahtar) {
     if (_odullu.mesgul) return;
-    const A = _reklam.eklenti, ayar = _reklam.ayar, platform = reklamPlatform();
+    const ayar = _reklam.ayar, platform = reklamPlatform();
     const birim = ayar && ayar[platform] && ayar[platform].odullu;
-    if (!_reklam.hazir || !A || !birim) { modalGoster('Reklam şu anda hazır değil. Birazdan tekrar deneyin.'); return; }
+    if (!birim || !admobEklentisi()) { modalGoster('Reklam şu anda hazır değil. Birazdan tekrar deneyin.'); return; }
     _odullu.mesgul = true;
     _odullu.odulSinyali = false;
     odulluKartiniCiz();
+    if (!_reklam.hazir) {   // reklam sistemi (onay/izin/başlatma) hâlâ hazırlanıyorsa bekle
+        try { await odulluZamanAsimli(_reklam.hazirSozu, 20000); } catch (e) {}
+        if (!_reklam.hazir) { _odullu.mesgul = false; odulluKartiniCiz(); modalGoster('Reklam sistemi hazırlanıyor. Birkaç saniye sonra tekrar deneyin.'); return; }
+    }
+    const A = _reklam.eklenti;
     let pencere = -1, kazanildi = false, gosterHata = null;
     try {
         let d = await odulluDurumAl(true);
@@ -5639,6 +5675,7 @@ async function odulluAdminKaydet() {
     } catch (err) { modalGoster('Sunucuya ulaşılamadı.'); }
 }
 // ---------- /REKLAM ----------
+
 // ---------- 🔔 FIREBASE KONSOLUNDAN GELEN BİLDİRİMLERİ ZİLE KAYDET ----------
 // Firebase konsolundan atılan bildirimler bizim sunucumuzdan geçmez, bu yüzden zilde görünmezdi. Telefon bunları yakalar
 // (uygulama açıkken gelince, dokunulunca ve bildirim çubuğunda bekleyenleri uygulama her açıldığında) ve sunucuya zile eklettirir.
@@ -6887,7 +6924,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
                 try { await Promise.race([anaDongu(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
                 await splashBekleVeGec('page-mali');
-                pushBaslat(); setTimeout(reklamBaslat, 8000); setTimeout(bildirimYakalaBaslat, 3000);
+                pushBaslat(); setTimeout(reklamBaslat, 2500); setTimeout(bildirimYakalaBaslat, 3000);
               
                 guncelle();
 
