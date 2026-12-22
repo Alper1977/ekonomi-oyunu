@@ -181,6 +181,7 @@ app.get('/hesap-silme', (req, res) => {
 //   ADMOB_TEST=1        : Google'ın örnek TEST reklamları (sadece deneme için, yayında kapalı olmalı)
 //   REKLAM_KAPALI=1     : reklamları anında kapatır
 //   REKLAM_OFSET_ANDROID / REKLAM_OFSET_IOS : reklamın yukarı/aşağı kayma ince ayarı (piksel, eksi olabilir)
+//   REKLAM_IOS_MARGIN_GUVENLI_ALANDAN=1 : iPhone'da banner yuvadan çentik payı kadar YUKARIDA çıkıyorsa değil, AŞAĞIDA çıkıyorsa 1 yapın (varsayılan 0)
 //   ADMOB_PUB_ID        : yayıncı kimliği (pub-....); /app-ads.txt için
 const ADMOB_TEST_BIRIMLERI = {
     android: { banner: 'ca-app-pub-3940256099942544/6300978111', odullu: 'ca-app-pub-3940256099942544/5224354917' },
@@ -195,7 +196,8 @@ function reklamAyariniAl() {
     const ios = { banner: al('ADMOB_IOS_BANNER', 'ios', 'banner'), odullu: al('ADMOB_IOS_ODULLU', 'ios', 'odullu') };
     const sayi = v => { const n = Number(v); return Number.isFinite(n) ? Math.max(-300, Math.min(300, Math.round(n))) : 0; };
     return { aktif: !!(android.banner || android.odullu || ios.banner || ios.odullu), test, android, ios,
-             ofsetAndroid: sayi(process.env.REKLAM_OFSET_ANDROID), ofsetIos: sayi(process.env.REKLAM_OFSET_IOS) };
+             ofsetAndroid: sayi(process.env.REKLAM_OFSET_ANDROID), ofsetIos: sayi(process.env.REKLAM_OFSET_IOS),
+             iosMarginGuvenliAlandan: process.env.REKLAM_IOS_MARGIN_GUVENLI_ALANDAN === '1' };
 }
 app.get('/api/reklam-ayar', (req, res) => res.json(reklamAyariniAl()));
 // AdMob'un "uygulamanın yayıncısı doğrulansın" istediği dosya (Google'ın sabit sertifika kimliğiyle)
@@ -2705,7 +2707,7 @@ app.get('/api/admin/fcm-cihazlar', adminZorunlu, (req, res) => {
 });
 function fcmHataYorumu(kod) {
     return ({
-        'messaging/third-party-auth-error': "Apple, Firebase'e yüklenen APNs anahtarını kabul etmedi. Firebase > Proje ayarları > Cloud Messaging > Apple uygulaması bölümündeki APNs anahtarının Anahtar Kimliği (Key ID) ve Takım Kimliği (Team ID: U2B86KZ66J) doğru olmalı; anahtar dosyası (.p8) de aynı olmalı.",
+        'messaging/third-party-auth-error': "Apple, Firebase'e yüklenen APNs anahtarını kabul etmedi. Firebase > Proje ayarları > Cloud Messaging > Apple uygulaması bölümünde ÜRETİM (Production) APNs anahtarı yüklü olmalı (TestFlight ve App Store sürümleri üretimi kullanır); Anahtar Kimliği (Key ID) ve Takım Kimliği (Team ID: U2B86KZ66J) doğru, anahtar da APNs için etkin olmalı.",
         'messaging/registration-token-not-registered': "Bu cihaz kimliği artık geçerli değil (uygulama silinip yeniden yüklenmiş olabilir). Uygulamayı açıp yeni kimliği bekleyin.",
         'messaging/invalid-registration-token': 'Cihaz kimliği hatalı yazılmış.',
         'messaging/invalid-argument': 'Cihaz kimliği ya da mesaj biçimi hatalı.',
@@ -2724,7 +2726,9 @@ app.get('/api/admin/fcm-test', adminZorunlu, async (req, res) => {
             const id = await m.send({ token, notification: { title: 'Firebase testi ✅', body: 'Bu bildirim sunucudan Firebase üzerinden geldi.' }, data: { tur: 'test' }, apns: { payload: { aps: { sound: 'default' } } } });
             res.json({ basari: true, mesajId: id, not: 'Firebase mesajı kabul etti. Telefonda bildirim görünmüyorsa sorun telefon tarafında (bildirim izni, Odak/Rahatsız Etme modu, eski sürüm).' });
         } catch (e) {
-            res.json({ basari: false, kod: e.code || null, mesaj: e.message, yorum: fcmHataYorumu(e.code) });
+            const cevap = { basari: false, kod: e.code || null, mesaj: e.message, yorum: fcmHataYorumu(e.code) };
+            if (e.code === 'messaging/third-party-auth-error') cevap.ipucu = `Sunucumuzun doğrudan Apple'a bildirim gönderirken kullandığı ve ÇALIŞAN anahtarın kimliği: ${process.env.APNS_KEY_ID || '(APNS_KEY_ID tanımlı değil)'}. Firebase'e (hem Development hem Production alanına) bu anahtarın dosyasını (AuthKey_${process.env.APNS_KEY_ID || 'KEYID'}.p8) ve bu Key ID ile Team ID U2B86KZ66J'yi yükleyin.`;
+            res.json(cevap);
         }
     } catch (e) { res.status(500).json({ basari: false, mesaj: e.message }); }
 });
