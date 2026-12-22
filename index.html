@@ -524,6 +524,19 @@ body.reklam-test .reklam-yeri.aktif { outline: 1px dashed #ffcc00; }   /* sadece
                 <input type="number" id="adm-odeme-4-dakika" placeholder="Dakika" style="width: 50%; padding: 6px; background: #222; border: 1px solid #444; color: #fff; border-radius: 4px;">
             </div>
         </div>
+
+ <!-- 📣 Duyuru Gönder -->
+        <div class="item-box" style="margin-bottom: 20px; border: 1px solid #00c853;">
+            <h3 style="margin: 0 0 10px 0; color: #00e676; font-size: 15px;">📣 Duyuru Gönder (zile + telefona)</h3>
+            <input type="text" id="duyuru-baslik" maxlength="60" placeholder="Başlık" style="margin-bottom: 6px;">
+            <textarea id="duyuru-govde" maxlength="240" rows="3" placeholder="Mesaj (en fazla 240 karakter)" style="width: 100%; box-sizing: border-box; background: #1a1a1a; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 8px; margin-bottom: 6px; font-family: inherit; font-size: 14px;"></textarea>
+            <select id="duyuru-hedef" style="width: 100%; margin-bottom: 8px;">
+                <option value="ben">Sadece bana (deneme)</option>
+                <option value="hepsi">TÜM ÜYELER</option>
+            </select>
+            <button id="duyuru-btn" onclick="duyuruGonderBasildi()" style="width: 100%;">📣 DUYURUYU GÖNDER</button>
+        </div>
+     
 <!-- 🎁 Ödüllü Reklam Ayarları -->
         <div class="item-box" style="margin-bottom: 20px; border: 1px solid #ffcc00;">
             <h3 style="margin: 0 0 10px 0; color: #ffcc00; font-size: 15px;">🎁 Ödüllü Reklam (İzle & Kazan)</h3>
@@ -5335,6 +5348,15 @@ function admobEklentisi() {
 
 function reklamPlatform() { return (window.Capacitor && typeof Capacitor.getPlatform === 'function') ? Capacitor.getPlatform() : 'web'; }
 
+// Test modunda (sunucuda ADMOB_TEST=1) reklamın her adımını sunucuya yazar; yönetici /api/admin/reklam-gunluk adresinden okur. Yayında hiçbir şey göndermez.
+function reklamGunluk(olay, detay) {
+    try {
+        if (!_reklam.ayar || !_reklam.ayar.test) return;
+        let p = fetch('/api/reklam-gunluk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ olay: olay, platform: reklamPlatform(), detay: detay === undefined ? null : detay }), keepalive: true });
+        if (p && p.catch) p.catch(() => {});
+    } catch (e) {}
+}
+
 // iPhone çentik/durum çubuğu payı (eklenti konumu bu paydan sonrasını sayar)
 function reklamGuvenliUst() {
     try {
@@ -5405,24 +5427,36 @@ async function reklamBaslat() {
 
         // 1) Onay formu: Avrupa Birliği / Birleşik Krallık için zorunlu, gerekmiyorsa hiçbir şey göstermez
         try {
-            let bilgi = await AdMob.requestConsentInfo();
+            let bilgi = await odulluZamanAsimli(AdMob.requestConsentInfo(), 15000);
+            reklamGunluk('onay', { durum: bilgi && bilgi.status, formVar: bilgi && bilgi.isConsentFormAvailable, reklamIstenebilir: bilgi && bilgi.canRequestAds });
             if (bilgi && bilgi.isConsentFormAvailable && bilgi.status === 'REQUIRED') {
                 await AdMob.showConsentForm();
-                bilgi = await AdMob.requestConsentInfo();
+                bilgi = await odulluZamanAsimli(AdMob.requestConsentInfo(), 15000);
+                reklamGunluk('onay-sonrasi', { durum: bilgi && bilgi.status, reklamIstenebilir: bilgi && bilgi.canRequestAds });
             }
-            if (bilgi && bilgi.canRequestAds === false) return;   // kullanıcı reklama izin vermedi
-        } catch (e) { console.warn('Reklam onayı alınamadı:', e); }
+            if (bilgi && bilgi.canRequestAds === false) { reklamGunluk('onay-red', 'kullanici reklama izin vermedi: reklam baslatilmayacak'); return; }   // kullanıcı reklama izin vermedi
+        } catch (e) { console.warn('Reklam onayı alınamadı:', e); reklamGunluk('onay-hata', String(e && e.message || e)); }
 
         // 2) iPhone izleme izni (App Tracking Transparency)
         if (platform === 'ios') {
             try {
-                let d = await AdMob.trackingAuthorizationStatus();
-                if (d && d.status === 'notDetermined') await AdMob.requestTrackingAuthorization();
-            } catch (e) {}
+                let d = await odulluZamanAsimli(AdMob.trackingAuthorizationStatus(), 10000);
+                reklamGunluk('izin-durumu', d && d.status);
+                if (d && d.status === 'notDetermined') {
+                    reklamGunluk('izin-isteniyor');
+                    try { await odulluZamanAsimli(AdMob.requestTrackingAuthorization(), 60000); } catch (e) { reklamGunluk('izin-zaman-asimi', 'izin penceresi 60 sn icinde yanitlanmadi, reklam yine de baslatiliyor'); }
+                    let d2 = await odulluZamanAsimli(AdMob.trackingAuthorizationStatus(), 10000);
+                    reklamGunluk('izin-sonucu', d2 && d2.status);
+                }
+            } catch (e) { reklamGunluk('izin-hata', String(e && e.message || e)); }
         }
 
-        await AdMob.initialize({ initializeForTesting: !!ayar.test });
-        AdMob.addListener('bannerAdFailedToLoad', () => {
+        await odulluZamanAsimli(AdMob.initialize({ initializeForTesting: !!ayar.test }), 20000);
+        reklamGunluk('baslatildi', { test: !!ayar.test, sayfa: (typeof state !== 'undefined' && state) ? state.aktifSayfa : null });
+        AdMob.addListener('bannerAdLoaded', () => reklamGunluk('banner-yuklendi'));
+        AdMob.addListener('bannerAdSizeChanged', (b) => reklamGunluk('banner-boyut', b));
+        AdMob.addListener('bannerAdFailedToLoad', (hata) => {
+            reklamGunluk('banner-hata', hata);
             _reklam.hataBitis = Date.now() + 60000;   // 1 dakika boyunca yeniden deneme, boş yuva bırakma
             reklamYuvalariniKapat();
             reklamiKaldir();
@@ -5434,7 +5468,7 @@ async function reklamBaslat() {
         _reklam.hazirCoz(true);
         document.body.classList.toggle('reklam-test', !!ayar.test);
         reklamSayfaDegisti(typeof state !== 'undefined' ? state.aktifSayfa : null);
-    } catch (e) { console.warn('Reklam başlatılamadı:', e); }
+    } catch (e) { console.warn('Reklam başlatılamadı:', e); reklamGunluk('baslat-hata', String(e && e.message || e)); }
 }
 
 // Her sayfa değişiminde çağrılır (changePage içinden)
@@ -5468,10 +5502,13 @@ async function reklamiYerlestir(sayfa, yuvaId) {
             return;
         }
         if (_reklam.var) { await AdMob.removeBanner(); _reklam.var = false; }
+        reklamGunluk('banner-iste', { sayfa: sayfa, margin: margin, yuvaUst: Math.round(yuva.getBoundingClientRect().top), cekincePayi: guvenliPay, guvenliUst: reklamGuvenliUst(), ofset: ofset, ekran: [window.innerWidth, window.innerHeight], oran: window.devicePixelRatio, birim: String(ayar[platform].banner).slice(-10) });
         await AdMob.showBanner({ adId: ayar[platform].banner, adSize: 'BANNER', position: 'TOP_CENTER', margin: margin, isTesting: !!ayar.test });
         _reklam.var = true; _reklam.gorunur = true; _reklam.margin = margin;
+        reklamGunluk('banner-gosterildi', { margin: margin });
     } catch (e) {
         console.warn('Reklam gösterilemedi:', e);
+        reklamGunluk('banner-istisna', String(e && e.message || e));
         reklamYuvalariniKapat();
         _reklam.var = false; _reklam.gorunur = false; _reklam.margin = null;
     }
@@ -5676,6 +5713,7 @@ async function odulluAdminKaydet() {
 }
 // ---------- /REKLAM ----------
 
+
 // ---------- 🔔 FIREBASE KONSOLUNDAN GELEN BİLDİRİMLERİ ZİLE KAYDET ----------
 // Firebase konsolundan atılan bildirimler bizim sunucumuzdan geçmez, bu yüzden zilde görünmezdi. Telefon bunları yakalar
 // (uygulama açıkken gelince, dokunulunca ve bildirim çubuğunda bekleyenleri uygulama her açıldığında) ve sunucuya zile eklettirir.
@@ -5773,6 +5811,46 @@ function bildirimYakalaBaslat() {
     yakalaTara();
 } 
 // ---------- /BİLDİRİM YAKALA ----------
+// ---------- 📣 YÖNETİCİ: DUYURU GÖNDER (zile + iPhone/Android bildirimi; Firebase konsolu gerekmez) ----------
+// "Sadece bana" seçeneği anında gider (deneme için). "Tüm üyeler" için düğmeye iki kez basmak gerekir (yanlışlıkla gönderimi önler).
+const _duyuru = { onayBekliyor: false, zaman: null };
+
+function duyuruSifirla() {
+    _duyuru.onayBekliyor = false;
+    clearTimeout(_duyuru.zaman);
+    let b = document.getElementById('duyuru-btn');
+    if (b) b.innerText = '📣 DUYURUYU GÖNDER';
+}
+
+function duyuruGonderBasildi() {
+    let deger = id => { let e = document.getElementById(id); return e ? String(e.value || '') : ''; };
+    let baslik = deger('duyuru-baslik').trim(), govde = deger('duyuru-govde').trim(), hedef = deger('duyuru-hedef') === 'hepsi' ? 'hepsi' : 'ben';
+    if (!baslik || !govde) { modalGoster('Başlık ve mesajı doldurun.'); return; }
+    if (hedef === 'hepsi' && !_duyuru.onayBekliyor) {
+        _duyuru.onayBekliyor = true;
+        let b = document.getElementById('duyuru-btn');
+        if (b) b.innerText = '⚠️ EMİN MİSİNİZ? TÜM ÜYELERE GİDER, TEKRAR BASIN';
+        clearTimeout(_duyuru.zaman);
+        _duyuru.zaman = setTimeout(duyuruSifirla, 5000);   // 5 sn içinde ikinci basış gelmezse vazgeçilir
+        return;
+    }
+    duyuruSifirla();
+    duyuruGonder(baslik, govde, hedef);
+}
+
+async function duyuruGonder(baslik, govde, hedef) {
+    try {
+        let r = await fetch('/api/admin/duyuru', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ baslik: baslik, govde: govde, hedef: hedef, onay: true }) });
+        let d = await r.json();
+        if (d && d.basari) {
+            modalGoster('✅ Duyuru gönderildi: ' + d.hedefUye + ' üye.<br><br>' + (d.not || ''));
+            if (hedef === 'hepsi') { ['duyuru-baslik', 'duyuru-govde'].forEach(id => { let e = document.getElementById(id); if (e) e.value = ''; }); }
+        } else {
+            modalGoster('⚠️ Gönderilemedi: ' + ((d && d.mesaj) || 'bilinmeyen hata'));
+        }
+    } catch (e) { modalGoster('Sunucuya ulaşılamadı.'); }
+}
+// ---------- /DUYURU ----------
  
 function changePage(p) {
     let hedefSayfa = document.getElementById(p);
