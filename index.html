@@ -5540,26 +5540,6 @@ async function reklamiYerlestir(sayfa, yuvaId) {
 // ---------- 🧪 BANNER KONUM AYAR PANELİ (YALNIZ TEST MODUNDA görünür) ----------
 // Banner'ın telefonda nerede durduğunu bulmak için: düğmelere basınca banner yeniden yerleştirilir. Doğru yeri bulunca "✔ DOĞRU" düğmesine basın;
 // değerler sunucu günlüğüne yazılır ve kalıcı ayara dönüştürülür.
-function reklamAyarPaneliniGuncelle() {
-    let kutu = document.getElementById('reklam-ayar-paneli');
-    let goster = !!(_reklam.ayar && _reklam.ayar.test && REKLAM_YUVALARI[_reklam.sayfa] && (_reklam.ayar[reklamPlatform()] || {}).banner);
-    if (!goster) { if (kutu) kutu.style.display = 'none'; return; }
-    if (!kutu) {
-        kutu = document.createElement('div');
-        kutu.id = 'reklam-ayar-paneli';
-        kutu.style.cssText = 'position:fixed; right:4px; top:34%; z-index:5000; width:158px; background:rgba(0,0,0,0.88); border:1px solid #ffcc00; border-radius:8px; padding:6px; font-size:11px; color:#fff; text-align:center;';
-        let d = (k, y) => `<button onclick="reklamPanelKomut('${k}')" style="width:46%; margin:2px; padding:7px 0; font-size:11px; min-height:0;">${y}</button>`;
-        kutu.innerHTML = `<div style="color:#ffcc00; font-weight:bold; margin-bottom:3px;">Banner konum ayarı</div><div id="reklam-ayar-bilgi" style="margin-bottom:4px;"></div>`
-            + d('m0', 'üst kenar 0') + d('m200', 'sabit 200') + d('m400', 'sabit 400') + d('m600', 'sabit 600')
-            + d('o-50', '▲ 50') + d('o+50', '▼ 50') + d('o-10', '▲ 10') + d('o+10', '▼ 10')
-            + d('konum', 'OTO/ÜST/ALT') + d('yuva', 'YUVA (sıfırla)')
-            + `<button onclick="reklamPanelKomut('dogru')" style="width:96%; margin:3px 2px 0 2px; padding:8px 0; font-size:12px; min-height:0;">✔ BURASI DOĞRU</button>`;
-        document.body.appendChild(kutu);
-    }
-    kutu.style.display = 'block';
-    let bilgi = document.getElementById('reklam-ayar-bilgi');
-    if (bilgi) bilgi.innerText = 'konum: ' + (_reklam.pozisyon === 'BOTTOM_CENTER' ? 'ALT' : (_reklam.pozisyon === 'TOP_CENTER' ? 'ÜST' : 'OTO(' + (reklamPlatform() === 'ios' ? 'ALT' : 'ÜST') + ')')) + ' • ' + (_reklam.mutlak !== null ? 'sabit ' + _reklam.mutlak : 'yuva') + ' • kayma: ' + (_reklam.canliOfset > 0 ? '+' : '') + _reklam.canliOfset + ' • margin: ' + (_reklam.margin === null ? '-' : _reklam.margin);
-}
 
 function reklamPanelKomut(k) {
     if (k === 'dogru') {
