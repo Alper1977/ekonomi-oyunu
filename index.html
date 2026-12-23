@@ -263,7 +263,7 @@ button:not([style*="background"]):not(.btn-green):not(.btn-red):not(.nav-btn-kir
 }
 button:disabled { opacity: 0.65; }
 /* 📢 Reklam yuvaları (320x50). Varsayılan gizli; reklam hazır olunca açılır */
-.reklam-yeri { display: none; width: 320px; max-width: 100%; height: 50px; margin: 10px auto 0 auto; box-sizing: border-box; }
+.reklam-yeri { display: none; position: relative; left: 50%; transform: translateX(-50%); width: 320px; max-width: none; height: 50px; margin: 10px 0 0 0; box-sizing: border-box; }
 .reklam-yeri.aktif { display: block; }
 body.reklam-test .reklam-yeri.aktif { outline: 1px dashed #ffcc00; }   /* sadece test modunda yuvanın yerini gösterir */
 
@@ -5329,7 +5329,7 @@ async function ilanKredisiniKesinOnayla() {
 // Reklam telefonun yerel bir bileşenidir, sayfayla birlikte kaymaz. Bu yüzden her sayfada yerinde duran (sabit) bir "yuva"
 // bırakılır ve banner o yuvanın bulunduğu noktaya yerleştirilir. Reklam sadece uygulamada ve sunucudan açıksa görünür.
 const REKLAM_YUVALARI = { 'page-varlik': 'reklam-varlik', 'page-yatirim': 'reklam-yatirim', 'page-ilan': 'reklam-ilan', 'page-tahsilat': 'reklam-tahsilat' };
-const _reklam = { eklenti: null, ayar: null, ayarSozu: null, deneme: 0, kurulum: false, hazir: false, var: false, gorunur: false, margin: null, sayfa: null, zaman: null, hataBitis: 0, hazirCoz: null };
+const _reklam = { eklenti: null, ayar: null, ayarSozu: null, deneme: 0, kurulum: false, hazir: false, var: false, gorunur: false, margin: null, sayfa: null, zaman: null, hataBitis: 0, hazirCoz: null, canliOfset: 0, mutlak: null, pozisyon: 'TOP_CENTER', konum: null };
 _reklam.hazirSozu = new Promise(r => { _reklam.hazirCoz = r; });   // reklam sistemi hazır olunca çözülür (ödüllü reklam düğmesi bunu bekler)
 
 function admobEklentisi() {
@@ -5477,6 +5477,7 @@ function reklamSayfaDegisti(sayfa) {
     _reklam.sayfa = sayfa;
     reklamYuvalariniKapat();
     clearTimeout(_reklam.zaman);
+    try { reklamAyarPaneliniGuncelle(); } catch (e) {}
     let yuvaId = REKLAM_YUVALARI[sayfa];
     if (!_reklam.ayar || !yuvaId || !(_reklam.ayar[reklamPlatform()] || {}).banner) { reklamiGizle(); return; }
     if (Date.now() < _reklam.hataBitis) return;
@@ -5492,26 +5493,70 @@ async function reklamiYerlestir(sayfa, yuvaId) {
     const AdMob = _reklam.eklenti, ayar = _reklam.ayar, platform = reklamPlatform();
     let yuva = document.getElementById(yuvaId);
     if (!yuva) return;
-    let ofset = Number(platform === 'ios' ? ayar.ofsetIos : ayar.ofsetAndroid) || 0;
+    let ofset = (Number(platform === 'ios' ? ayar.ofsetIos : ayar.ofsetAndroid) || 0) + (_reklam.canliOfset || 0);
     // Android'de çentik payı yoktur. iPhone'da eklenti konumu çentik payından sonra sayıyorsa pay düşülür, ekran kenarından sayıyorsa düşülmez.
     let guvenliPay = (platform === 'ios' && ayar.iosMarginGuvenliAlandan !== true) ? 0 : reklamGuvenliUst();
     let margin = Math.max(0, Math.round(yuva.getBoundingClientRect().top - guvenliPay + ofset));
+    let pozisyon = _reklam.pozisyon === 'BOTTOM_CENTER' ? 'BOTTOM_CENTER' : 'TOP_CENTER';
+    if (pozisyon === 'BOTTOM_CENTER') margin = Math.max(0, 60 + (_reklam.canliOfset || 0));                // alt menünün üstü
+    else if (_reklam.mutlak !== null) margin = Math.max(0, _reklam.mutlak + (_reklam.canliOfset || 0));   // yalnız test paneli: yuvadan bağımsız sabit konum
     try {
-        if (_reklam.var && _reklam.margin !== null && Math.abs(_reklam.margin - margin) <= 1) {
+        if (_reklam.var && _reklam.margin !== null && _reklam.konum === pozisyon && Math.abs(_reklam.margin - margin) <= 1) {
             if (!_reklam.gorunur) { await AdMob.resumeBanner(); _reklam.gorunur = true; }   // aynı yer: yeniden reklam isteme
             return;
         }
         if (_reklam.var) { await AdMob.removeBanner(); _reklam.var = false; }
-        reklamGunluk('banner-iste', { sayfa: sayfa, margin: margin, yuvaUst: Math.round(yuva.getBoundingClientRect().top), cekincePayi: guvenliPay, guvenliUst: reklamGuvenliUst(), ofset: ofset, ekran: [window.innerWidth, window.innerHeight], oran: window.devicePixelRatio, birim: String(ayar[platform].banner).slice(-10) });
-        await AdMob.showBanner({ adId: ayar[platform].banner, adSize: 'BANNER', position: 'TOP_CENTER', margin: margin, isTesting: !!ayar.test });
-        _reklam.var = true; _reklam.gorunur = true; _reklam.margin = margin;
+        reklamGunluk('banner-iste', { sayfa: sayfa, pozisyon: pozisyon, mutlak: _reklam.mutlak, canliOfset: _reklam.canliOfset, margin: margin, yuvaUst: Math.round(yuva.getBoundingClientRect().top), cekincePayi: guvenliPay, guvenliUst: reklamGuvenliUst(), ofset: ofset, ekran: [window.innerWidth, window.innerHeight], oran: window.devicePixelRatio, birim: String(ayar[platform].banner).slice(-10) });
+        await AdMob.showBanner({ adId: ayar[platform].banner, adSize: 'BANNER', position: pozisyon, margin: margin, isTesting: !!ayar.test });
+        _reklam.var = true; _reklam.gorunur = true; _reklam.margin = margin; _reklam.konum = pozisyon;
         reklamGunluk('banner-gosterildi', { margin: margin });
+        try { reklamAyarPaneliniGuncelle(); } catch (e) {}   // panel yazısı gerçek margin'i göstersin
     } catch (e) {
         console.warn('Reklam gösterilemedi:', e);
         reklamGunluk('banner-istisna', String(e && e.message || e));
         reklamYuvalariniKapat();
         _reklam.var = false; _reklam.gorunur = false; _reklam.margin = null;
     }
+}
+
+// ---------- 🧪 BANNER KONUM AYAR PANELİ (YALNIZ TEST MODUNDA görünür) ----------
+// Banner'ın telefonda nerede durduğunu bulmak için: düğmelere basınca banner yeniden yerleştirilir. Doğru yeri bulunca "✔ DOĞRU" düğmesine basın;
+// değerler sunucu günlüğüne yazılır ve kalıcı ayara dönüştürülür.
+function reklamAyarPaneliniGuncelle() {
+    let kutu = document.getElementById('reklam-ayar-paneli');
+    let goster = !!(_reklam.ayar && _reklam.ayar.test && REKLAM_YUVALARI[_reklam.sayfa] && (_reklam.ayar[reklamPlatform()] || {}).banner);
+    if (!goster) { if (kutu) kutu.style.display = 'none'; return; }
+    if (!kutu) {
+        kutu = document.createElement('div');
+        kutu.id = 'reklam-ayar-paneli';
+        kutu.style.cssText = 'position:fixed; right:4px; top:34%; z-index:5000; width:158px; background:rgba(0,0,0,0.88); border:1px solid #ffcc00; border-radius:8px; padding:6px; font-size:11px; color:#fff; text-align:center;';
+        let d = (k, y) => `<button onclick="reklamPanelKomut('${k}')" style="width:46%; margin:2px; padding:7px 0; font-size:11px; min-height:0;">${y}</button>`;
+        kutu.innerHTML = `<div style="color:#ffcc00; font-weight:bold; margin-bottom:3px;">Banner konum ayarı</div><div id="reklam-ayar-bilgi" style="margin-bottom:4px;"></div>`
+            + d('m0', 'üst kenar 0') + d('m200', 'sabit 200') + d('m400', 'sabit 400') + d('m600', 'sabit 600')
+            + d('o-50', '▲ 50') + d('o+50', '▼ 50') + d('o-10', '▲ 10') + d('o+10', '▼ 10')
+            + d('konum', 'ÜST/ALT') + d('yuva', 'YUVA (sıfırla)')
+            + `<button onclick="reklamPanelKomut('dogru')" style="width:96%; margin:3px 2px 0 2px; padding:8px 0; font-size:12px; min-height:0;">✔ BURASI DOĞRU</button>`;
+        document.body.appendChild(kutu);
+    }
+    kutu.style.display = 'block';
+    let bilgi = document.getElementById('reklam-ayar-bilgi');
+    if (bilgi) bilgi.innerText = 'konum: ' + (_reklam.pozisyon === 'BOTTOM_CENTER' ? 'ALT' : 'ÜST') + ' • ' + (_reklam.mutlak !== null ? 'sabit ' + _reklam.mutlak : 'yuva') + ' • kayma: ' + (_reklam.canliOfset > 0 ? '+' : '') + _reklam.canliOfset + ' • margin: ' + (_reklam.margin === null ? '-' : _reklam.margin);
+}
+
+function reklamPanelKomut(k) {
+    if (k === 'dogru') {
+        let y = REKLAM_YUVALARI[_reklam.sayfa] ? document.getElementById(REKLAM_YUVALARI[_reklam.sayfa]) : null;
+        reklamGunluk('ayar-bulundu', { sayfa: _reklam.sayfa, pozisyon: _reklam.pozisyon, mutlak: _reklam.mutlak, kayma: _reklam.canliOfset, margin: _reklam.margin, yuvaUst: y ? Math.round(y.getBoundingClientRect().top) : null, guvenliUst: reklamGuvenliUst(), ekran: [window.innerWidth, window.innerHeight] });
+        if (typeof modalGoster === 'function') modalGoster('✅ Bu konum kaydedildi, bana (yazılımcıya) iletildi. Teşekkürler.');
+        return;
+    }
+    if (/^m\d+$/.test(k)) { _reklam.mutlak = Number(k.slice(1)); _reklam.pozisyon = 'TOP_CENTER'; }
+    else if (/^o[+-]\d+$/.test(k)) _reklam.canliOfset += Number(k.slice(1));
+    else if (k === 'konum') { _reklam.pozisyon = _reklam.pozisyon === 'BOTTOM_CENTER' ? 'TOP_CENTER' : 'BOTTOM_CENTER'; _reklam.mutlak = null; }
+    else if (k === 'yuva') { _reklam.mutlak = null; _reklam.canliOfset = 0; _reklam.pozisyon = 'TOP_CENTER'; }
+    else return;
+    _reklam.margin = null;                 // banner yeniden yerleştirilsin
+    reklamSayfaDegisti(_reklam.sayfa);
 }
 
 // ---------- 🎁 ÖDÜLLÜ REKLAM (izle, kazan) ----------
@@ -5712,6 +5757,7 @@ async function odulluAdminKaydet() {
     } catch (err) { modalGoster('Sunucuya ulaşılamadı.'); }
 }
 // ---------- /REKLAM ----------
+
 
 
 // ---------- 🔔 FIREBASE KONSOLUNDAN GELEN BİLDİRİMLERİ ZİLE KAYDET ----------
