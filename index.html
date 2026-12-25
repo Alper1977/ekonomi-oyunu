@@ -598,7 +598,9 @@ body.reklam-test .reklam-yeri.aktif { outline: 1px dashed #ffcc00; outline-offse
         </div>
     
     <div class="content">
-    
+    <div style="position: sticky; top: 0; background: #002366; z-index: 5; margin: 0 -15px; padding: 0 15px 8px 15px;">
+            <div class="reklam-yeri" id="reklam-mali"></div>
+        </div>
   <!-- Şirket Unvanı Güncelleme -->
         <div class="item-box" style="flex-direction: column; align-items: stretch; gap: 6px; margin-bottom: 15px;">
             <span style="font-weight: bold; font-size: 14px; color: #b0b0b0;">👤 Şirket Unvanı / Ad Soyad Güncelle</span>
@@ -929,6 +931,9 @@ body.reklam-test .reklam-yeri.aktif { outline: 1px dashed #ffcc00; outline-offse
     
 <div id="page-liste" class="page" style="display:none;">
     <div class="content">
+     <div style="position: sticky; top: 0; background: #002366; z-index: 5; margin: 0 -15px; padding: 0 15px 8px 15px;">
+            <div class="reklam-yeri" id="reklam-liste"></div>
+        </div>
         <h2>Zenginler Listesi (İlk 100)</h2>
         <div id="zenginler-listesi"></div>
     </div>
@@ -5329,11 +5334,11 @@ async function ilanKredisiniKesinOnayla() {
     }
 }
 // ---------- 📢 REKLAM (Google AdMob): banner + ödüllü reklam ----------
-// Banner (320x50): Varlıklarım, Yatırım İşlemleri, İlanlar, Müşteri Tahsilatları sayfalarında.
+// Banner (320x50): Mali Tablo, Varlıklarım, Yatırım İşlemleri, İlanlar, Müşteri Tahsilatları ve Zenginler Listesi sayfalarında.
 // Ödüllü reklam ("izle, kazan"): Varlıklarım, Yatırım ve İlanlar sayfalarında, günde 3 zaman aralığında.
 // Reklam telefonun yerel bir bileşenidir, sayfayla birlikte kaymaz. Bu yüzden her sayfada yerinde duran (sabit) bir "yuva"
 // bırakılır ve banner o yuvanın bulunduğu noktaya yerleştirilir. Reklam sadece uygulamada ve sunucudan açıksa görünür.
-const REKLAM_YUVALARI = { 'page-varlik': 'reklam-varlik', 'page-yatirim': 'reklam-yatirim', 'page-ilan': 'reklam-ilan', 'page-tahsilat': 'reklam-tahsilat' };
+const REKLAM_YUVALARI = { 'page-varlik': 'reklam-varlik', 'page-yatirim': 'reklam-yatirim', 'page-ilan': 'reklam-ilan', 'page-tahsilat': 'reklam-tahsilat', 'page-mali': 'reklam-mali', 'page-liste': 'reklam-liste' };
 const _reklam = { eklenti: null, ayar: null, ayarSozu: null, deneme: 0, kurulum: false, hazir: false, var: false, gorunur: false, margin: null, sayfa: null, zaman: null, hataBitis: 0, hazirCoz: null, konum: null, refUst: null, ekranBilgisi: false };
 _reklam.hazirSozu = new Promise(r => { _reklam.hazirCoz = r; });   // reklam sistemi hazır olunca çözülür (ödüllü reklam düğmesi bunu bekler)
 
@@ -5510,6 +5515,7 @@ async function reklamBaslat() {
         _reklam.hazirCoz(true);
         document.body.classList.toggle('reklam-test', !!ayar.test);
         reklamSayfaDegisti(typeof state !== 'undefined' ? state.aktifSayfa : null);
+        odulluDurumAl(true).then(odulluKartiniCiz);   // ödül durumunu hemen al: alt menü düğmeleri ilk ekranda doğru renkte olsun
     } catch (e) { console.warn('Reklam başlatılamadı:', e); reklamGunluk('baslat-hata', String(e && e.message || e)); }
 }
 
@@ -5625,6 +5631,48 @@ function odulluKartiniCiz() {
         kutu.style.display = 'block';
         kutu.innerHTML = govde;
     });
+    odulluNavGuncelle();   // alt menü düğmeleri de güncellensin
+}
+
+// ---------- 🔴 ALT MENÜ: ödüllü reklam hazırsa düğme KIRMIZI olur, ödül alınınca eski rengine döner ----------
+(function () {
+    try {
+        if (document.getElementById && document.getElementById('odullu-nav-stil')) return;
+        let st = document.createElement('style');
+        st.id = 'odullu-nav-stil';
+        st.textContent = '.nav-btn.nav-odul { background: linear-gradient(145deg, #ff5252, #d32f2f) !important; color: #fff !important; border-color: #ff8a80 !important; animation: odulNabiz 1.6s ease-in-out infinite; } '
+            + '@keyframes odulNabiz { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 82, 82, 0.55); } 50% { box-shadow: 0 0 10px 3px rgba(255, 82, 82, 0.85); } }';
+        (document.head || document.body).appendChild(st);
+    } catch (e) {}
+})();
+
+function odulluNavDugmesi(sayfaId) {
+    try {
+        let eslesir = e => { let o = (e.getAttribute && e.getAttribute('onclick')) || ''; return o.indexOf("'" + sayfaId + "'") >= 0 || o.indexOf('"' + sayfaId + '"') >= 0; };
+        let liste = document.querySelectorAll('.nav-btn');
+        for (let i = 0; i < liste.length; i++) if (eslesir(liste[i])) return liste[i];
+        // yedek: ekranın alt bölümündeki, bu sayfayı açan düğme
+        let tum = document.querySelectorAll('button[onclick]');
+        for (let i = 0; i < tum.length; i++) {
+            if (!eslesir(tum[i])) continue;
+            let r = tum[i].getBoundingClientRect ? tum[i].getBoundingClientRect() : null;
+            if (r && r.top > (window.innerHeight || 0) * 0.75) return tum[i];
+        }
+    } catch (e) {}
+    return null;
+}
+
+function odulluNavGuncelle() {
+    try {
+        let d = _odullu.durum, ayar = _reklam.ayar, pl = reklamPlatform();
+        let acik = !!(ayar && admobEklentisi() && ayar[pl] && ayar[pl].odullu && d && d.aktif && d.aktifPencere >= 0 && d.alinan && d.sayfalar);
+        Object.keys(ODULLU_SAYFALARI).forEach(sayfaId => {
+            let anahtar = ODULLU_SAYFALARI[sayfaId];
+            let kirmizi = acik && d.sayfalar[anahtar] && !((d.alinan[anahtar] || [])[d.aktifPencere]);
+            let dugme = odulluNavDugmesi(sayfaId);
+            if (dugme && dugme.classList) dugme.classList.toggle('nav-odul', !!kirmizi);
+        });
+    } catch (e) {}
 }
 
 function odulluSayfaDegisti(sayfa) {
@@ -5635,10 +5683,14 @@ function odulluSayfaDegisti(sayfa) {
 }
 
 // Kartlar açık sayfadayken 30 saniyede bir tazelenir (aralık açılıp kapanınca görünüm kendiliğinden değişir)
-setInterval(() => {
+const ODULLU_GIRIS_SAYFALARI = ['page-giris-yap', 'page-giris', 'page-sifre-sifirla', 'page-splash'];
+function odulluDurumuTazele() {
     let sayfa = (typeof state !== 'undefined' && state) ? state.aktifSayfa : null;
-    if (ODULLU_SAYFALARI[sayfa] && _reklam.hazir && !_odullu.mesgul) odulluDurumAl(true).then(odulluKartiniCiz);
-}, 30000);
+    if (!_reklam.ayar || _odullu.mesgul || ODULLU_GIRIS_SAYFALARI.indexOf(sayfa) >= 0 || !admobEklentisi()) return;
+    odulluDurumAl(true).then(odulluKartiniCiz);
+}
+setInterval(odulluDurumuTazele, 30000);   // alt menü her sayfada görünür: aralık açılınca/kapanınca düğme rengi kendiliğinden değişir
+try { document.addEventListener('visibilitychange', () => { if (!document.hidden) odulluDurumuTazele(); }); } catch (e) {}
 
 async function odulluYattiMi(anahtar, pencere, azamiMs) {
     let bitis = Date.now() + azamiMs;
